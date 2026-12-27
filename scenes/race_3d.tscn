@@ -1,0 +1,265 @@
+[gd_scene load_steps=6 format=3]
+
+[ext_resource type="Script" path="res://scripts/race_3d.gd" id="1_race"]
+[ext_resource type="Script" path="res://scripts/car_assembler_3d.gd" id="2_asm"]
+
+[sub_resource type="ProceduralSkyMaterial" id="SkyMat_Race"]
+sky_top_color = Color(0.08, 0.14, 0.28, 1)
+sky_horizon_color = Color(0.75, 0.42, 0.24, 1)
+ground_bottom_color = Color(0.08, 0.09, 0.11, 1)
+ground_horizon_color = Color(0.28, 0.22, 0.20, 1)
+sun_angle_max = 22.0
+
+[sub_resource type="Sky" id="Sky_Race"]
+sky_material = SubResource("SkyMat_Race")
+
+[sub_resource type="Environment" id="Env_Race"]
+background_mode = 2
+sky = SubResource("Sky_Race")
+ambient_light_source = 3
+ambient_light_energy = 0.80
+tonemap_mode = 3
+glow_enabled = true
+glow_intensity = 0.55
+glow_bloom = 0.14
+fog_enabled = true
+fog_light_color = Color(0.32, 0.25, 0.24, 1)
+fog_density = 0.0018
+
+[node name="Race3D" type="Node3D"]
+script = ExtResource("1_race")
+
+[node name="WorldEnvironment" type="WorldEnvironment" parent="."]
+environment = SubResource("Env_Race")
+
+[node name="SunLight" type="DirectionalLight3D" parent="."]
+transform = Transform3D(0.866025, -0.250000, 0.433013, 0.000000, 0.866025, 0.500000, -0.500000, -0.433013, 0.750000, 0.000000, 18.000000, 0.000000)
+light_color = Color(1, 0.90, 0.76, 1)
+light_energy = 1.65
+shadow_enabled = true
+
+[node name="TrackRoot" type="Node3D" parent="."]
+
+[node name="BotCar" type="Node3D" parent="."]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -2.5, 0, 0)
+script = ExtResource("2_asm")
+
+[node name="PlayerCar" type="Node3D" parent="."]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 2.5, 0, 0)
+script = ExtResource("2_asm")
+
+[node name="Camera3D" type="Camera3D" parent="."]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 12.5, 3.0, 2.5)
+fov = 52.0
+far = 1200.0
+
+[node name="HUD" type="CanvasLayer" parent="."]
+
+[node name="TelemetryBg" type="ColorRect" parent="HUD"]
+offset_left = 16.0
+offset_top = 14.0
+offset_right = 345.0
+offset_bottom = 152.0
+color = Color(0.06, 0.08, 0.12, 0.80)
+
+[node name="InfoLabel" type="Label" parent="HUD"]
+offset_left = 26.0
+offset_top = 20.0
+offset_right = 338.0
+offset_bottom = 146.0
+theme_override_font_sizes/font_size = 20
+
+[node name="ProgressBg" type="ColorRect" parent="HUD"]
+offset_left = 375.0
+offset_top = 18.0
+offset_right = 905.0
+offset_bottom = 52.0
+color = Color(0.06, 0.08, 0.12, 0.80)
+
+[node name="BotDot" type="ColorRect" parent="HUD/ProgressBg"]
+offset_left = 6.0
+offset_top = 4.0
+offset_right = 20.0
+offset_bottom = 16.0
+color = Color(0.95, 0.30, 0.25, 1)
+
+[node name="PlayerDot" type="ColorRect" parent="HUD/ProgressBg"]
+offset_left = 6.0
+offset_top = 19.0
+offset_right = 20.0
+offset_bottom = 31.0
+color = Color(0.25, 0.96, 0.45, 1)
+
+[node name="TreePanel" type="ColorRect" parent="HUD"]
+offset_left = 595.0
+offset_top = 64.0
+offset_right = 685.0
+offset_bottom = 220.0
+color = Color(0.07, 0.08, 0.10, 0.88)
+
+[node name="Light1" type="ColorRect" parent="HUD/TreePanel"]
+offset_left = 27.0
+offset_top = 12.0
+offset_right = 63.0
+offset_bottom = 42.0
+color = Color(0.25, 0.22, 0.08, 1)
+
+[node name="Light2" type="ColorRect" parent="HUD/TreePanel"]
+offset_left = 27.0
+offset_top = 48.0
+offset_right = 63.0
+offset_bottom = 78.0
+color = Color(0.25, 0.22, 0.08, 1)
+
+[node name="Light3" type="ColorRect" parent="HUD/TreePanel"]
+offset_left = 27.0
+offset_top = 84.0
+offset_right = 63.0
+offset_bottom = 114.0
+color = Color(0.25, 0.22, 0.08, 1)
+
+[node name="LightGreen" type="ColorRect" parent="HUD/TreePanel"]
+offset_left = 27.0
+offset_top = 120.0
+offset_right = 63.0
+offset_bottom = 148.0
+color = Color(0.08, 0.25, 0.12, 1)
+
+[node name="StatusLabel" type="Label" parent="HUD"]
+offset_left = 260.0
+offset_top = 225.0
+offset_right = 1020.0
+offset_bottom = 350.0
+theme_override_font_sizes/font_size = 28
+horizontal_alignment = 1
+
+[node name="GaugesBg" type="ColorRect" parent="HUD"]
+offset_left = 340.0
+offset_top = 568.0
+offset_right = 920.0
+offset_bottom = 706.0
+color = Color(0.06, 0.08, 0.12, 0.84)
+
+[node name="TachLabel" type="Label" parent="HUD/GaugesBg"]
+offset_left = 14.0
+offset_top = 6.0
+offset_right = 280.0
+offset_bottom = 32.0
+theme_override_font_sizes/font_size = 18
+text = "RPM: 1000"
+
+[node name="BoostLabel" type="Label" parent="HUD/GaugesBg"]
+offset_left = 300.0
+offset_top = 6.0
+offset_right = 566.0
+offset_bottom = 32.0
+theme_override_font_sizes/font_size = 18
+text = "BOOST: 0.0 Bar"
+horizontal_alignment = 2
+
+[node name="TachBar" type="ProgressBar" parent="HUD/GaugesBg"]
+offset_left = 14.0
+offset_top = 34.0
+offset_right = 566.0
+offset_bottom = 68.0
+min_value = 1000.0
+max_value = 8000.0
+value = 1000.0
+show_percentage = false
+
+[node name="BoostBar" type="ProgressBar" parent="HUD/GaugesBg"]
+offset_left = 14.0
+offset_top = 78.0
+offset_right = 280.0
+offset_bottom = 100.0
+max_value = 3.5
+show_percentage = false
+
+[node name="NosBar" type="ProgressBar" parent="HUD/GaugesBg"]
+offset_left = 300.0
+offset_top = 78.0
+offset_right = 566.0
+offset_bottom = 100.0
+max_value = 100.0
+value = 100.0
+show_percentage = false
+
+[node name="HeatLabel" type="Label" parent="HUD/GaugesBg"]
+offset_left = 14.0
+offset_top = 106.0
+offset_right = 566.0
+offset_bottom = 132.0
+theme_override_font_sizes/font_size = 16
+text = "Зачіп: OK | NOS: 100%"
+
+[node name="ClutchBtn" type="Button" parent="HUD"]
+offset_left = 20.0
+offset_top = 560.0
+offset_right = 175.0
+offset_bottom = 700.0
+theme_override_font_sizes/font_size = 20
+text = "ЗЧЕПЛ."
+
+[node name="ShiftUpBtn" type="Button" parent="HUD"]
+offset_left = 185.0
+offset_top = 500.0
+offset_right = 325.0
+offset_bottom = 620.0
+theme_override_font_sizes/font_size = 26
+text = "ПЕР +"
+
+[node name="ShiftDownBtn" type="Button" parent="HUD"]
+offset_left = 185.0
+offset_top = 630.0
+offset_right = 325.0
+offset_bottom = 700.0
+theme_override_font_sizes/font_size = 22
+text = "ПЕР -"
+
+[node name="NosBtn" type="Button" parent="HUD"]
+offset_left = 940.0
+offset_top = 500.0
+offset_right = 1085.0
+offset_bottom = 700.0
+theme_override_font_sizes/font_size = 26
+text = "NOS"
+
+[node name="GasBtn" type="Button" parent="HUD"]
+offset_left = 1098.0
+offset_top = 500.0
+offset_right = 1262.0
+offset_bottom = 700.0
+theme_override_font_sizes/font_size = 30
+text = "ГАЗ"
+
+[node name="CamModeBtn" type="Button" parent="HUD"]
+offset_left = 930.0
+offset_top = 16.0
+offset_right = 1086.0
+offset_bottom = 66.0
+theme_override_font_sizes/font_size = 17
+text = "КАМ: ЗБОКУ"
+
+[node name="TopGarageBtn" type="Button" parent="HUD"]
+offset_left = 1096.0
+offset_top = 16.0
+offset_right = 1264.0
+offset_bottom = 66.0
+theme_override_font_sizes/font_size = 20
+text = "< ГАРАЖ"
+
+[node name="RestartBtn" type="Button" parent="HUD"]
+offset_left = 390.0
+offset_top = 365.0
+offset_right = 625.0
+offset_bottom = 445.0
+theme_override_font_sizes/font_size = 24
+text = "ЩЕ РАЗ"
+
+[node name="GarageBtn" type="Button" parent="HUD"]
+offset_left = 655.0
+offset_top = 365.0
+offset_right = 890.0
+offset_bottom = 445.0
+theme_override_font_sizes/font_size = 24
+text = "В ГАРАЖ"
