@@ -9,9 +9,12 @@ const WHEEL_SKINNY_PATH: String = "res://models/parts/wheel_front_skinny.glb"
 const WHEELIE_BAR_PATH: String = "res://models/parts/chassis_wheelie_bar.glb"
 const PARACHUTE_PATH: String = "res://models/parts/chassis_parachute.glb"
 
+const ENGINE_INTERNAL_CATS: Array[String] = ["pistons", "valves", "block"]
+
 var car_root: Node3D = null
 var body_meshes: Array[MeshInstance3D] = []
 var shell_meshes: Array[MeshInstance3D] = []
+var engine_shell_meshes: Array[MeshInstance3D] = []
 var part_nodes: Dictionary = {}
 var spin_wheels: Array[Dictionary] = []
 
@@ -37,6 +40,7 @@ func build_car(specs: Dictionary) -> void:
 		c.queue_free()
 	body_meshes.clear()
 	shell_meshes.clear()
+	engine_shell_meshes.clear()
 	part_nodes.clear()
 	spin_wheels.clear()
 	_nos_flames.clear()
@@ -67,19 +71,37 @@ func build_car(specs: Dictionary) -> void:
 		if pcol is Color:
 			_apply_custom_paint(pcol as Color)
 
-	# --- 1. ДВИГУН ---
+	# --- 1. БАЗОВИЙ ДВИГУН АВТО + ВНУТРІШНІ МОДИФІКАЦІЇ (ПОРШНІ / КЛАПАНИ / БЛОК) ---
 	var eng_scale: float = float(specs.get("eng_scale", 0.85))
 	var eng_path: String = str(specs.get("engine_model", ""))
 	if not eng_path.is_empty():
 		var m_eng: Node3D = _mount_part("Mount_Engine", eng_path, Vector3.ONE * eng_scale)
 		if m_eng != null:
-			part_nodes["engine"] = [m_eng]
+			_collect_meshes(m_eng, engine_shell_meshes)
 
-	# --- 2. ТУРБО / БЛОВЕР ---
+	var pis_path: String = str(specs.get("pistons_model", ""))
+	if not pis_path.is_empty():
+		var m_pis: Node3D = _mount_part("Mount_Engine", pis_path, Vector3.ONE * (eng_scale * 0.96))
+		if m_pis != null:
+			part_nodes["pistons"] = [m_pis]
+
+	var val_path: String = str(specs.get("valves_model", ""))
+	if not val_path.is_empty():
+		var m_val: Node3D = _mount_part("Mount_Engine", val_path, Vector3.ONE * (eng_scale * 0.98))
+		if m_val != null:
+			part_nodes["valves"] = [m_val]
+
+	var blk_path: String = str(specs.get("block_model", ""))
+	if not blk_path.is_empty():
+		var m_blk: Node3D = _mount_part("Mount_Engine", blk_path, Vector3.ONE * (eng_scale * 1.01))
+		if m_blk != null:
+			part_nodes["block"] = [m_blk]
+
+	# --- 2. ТУРБІНИ / ПОДВІЙНЕ ТУРБО / НАГНІТАЧІ ---
 	var trb_path: String = str(specs.get("turbo_model", ""))
 	if not trb_path.is_empty():
 		var trb_mount: String = str(specs.get("turbo_mount", "Mount_Turbo"))
-		var trb_s: float = eng_scale * (0.95 if trb_mount == "Mount_Blower" else 0.82)
+		var trb_s: float = eng_scale * (0.95 if trb_mount == "Mount_Blower" else 0.84)
 		var m_trb: Node3D = _mount_part(trb_mount, trb_path, Vector3.ONE * trb_s)
 		if m_trb != null:
 			part_nodes["turbo"] = [m_trb]
@@ -147,6 +169,8 @@ func build_car(specs: Dictionary) -> void:
 
 	if _xray_active:
 		set_xray_mode(true, _highlight_cat)
+	else:
+		_update_internal_part_visibility(false, "")
 
 func _instantiate_glb(path: String) -> Node3D:
 	if not ResourceLoader.exists(path):
@@ -204,6 +228,23 @@ func _apply_custom_paint(col: Color) -> void:
 						new_mat.clearcoat_roughness = 0.12
 						mi.set_surface_override_material(surf_i, new_mat)
 
+func _update_internal_part_visibility(xray_on: bool, highlight_category: String) -> void:
+	var inspecting_internals: bool = xray_on and ENGINE_INTERNAL_CATS.has(highlight_category)
+	# Робимо корпус двигуна напівпрозорим у режимі X-Ray при огляді поршнів, клапанів або блоку!
+	for emi: MeshInstance3D in engine_shell_meshes:
+		if is_instance_valid(emi):
+			emi.material_override = _xray_mat if inspecting_internals else null
+
+	# Щоб внутрішні вузли не перекривали зовнішній вигляд мотора поза X-Ray, показуємо активний вузол чітко
+	for icat: String in ENGINE_INTERNAL_CATS:
+		if not (part_nodes.get(icat) is Array):
+			continue
+		var show_node: bool = (not inspecting_internals and icat == "block" and xray_on) or (inspecting_internals and icat == highlight_category)
+		var arr: Array = part_nodes[icat] as Array
+		for n_var: Variant in arr:
+			if n_var is Node3D and is_instance_valid(n_var):
+				(n_var as Node3D).visible = show_node
+
 func set_xray_mode(enabled: bool, highlight_category: String = "") -> void:
 	_xray_active = enabled
 	_highlight_cat = highlight_category
@@ -212,9 +253,15 @@ func set_xray_mode(enabled: bool, highlight_category: String = "") -> void:
 		if is_instance_valid(mi):
 			mi.material_override = _xray_mat if enabled else null
 
+	_update_internal_part_visibility(enabled, highlight_category)
+
 	for cat_key: Variant in part_nodes.keys():
 		var cat: String = str(cat_key)
 		var is_hl: bool = enabled and (cat == highlight_category)
+		# Для внутрішніх деталей (поршні, клапани, блок) залишаємо їхні реальні металеві матеріали
+		# (чавун, алюміній, золото магнію, синій титан) видимими крізь X-Ray корпус двигуна,
+		# або підсвічуємо решту зовнішніх вузлів пульсацією!
+		var use_hl_shader: bool = is_hl and not ENGINE_INTERNAL_CATS.has(cat)
 		if not (part_nodes[cat] is Array):
 			continue
 		var nodes_arr: Array = part_nodes[cat] as Array
@@ -223,19 +270,27 @@ func set_xray_mode(enabled: bool, highlight_category: String = "") -> void:
 				var mlist: Array[MeshInstance3D] = []
 				_collect_meshes(root_n as Node, mlist)
 				for mi: MeshInstance3D in mlist:
-					mi.material_override = _highlight_mat if is_hl else null
+					mi.material_override = _highlight_mat if use_hl_shader else null
 
 func get_focus_world_pos(category: String) -> Vector3:
 	var mount_name: String = "Mount_Engine"
 	match category:
-		"engine": mount_name = "Mount_Engine"
-		"turbo": mount_name = str(_current_specs.get("turbo_mount", "Mount_Turbo"))
-		"nos": mount_name = "Mount_NOS"
-		"gearbox": mount_name = "Mount_Gearbox"
-		"tires": mount_name = "Mount_Wheel_RL"
-		"chassis": mount_name = "Mount_WheelieBar"
+		"pistons", "valves", "block":
+			mount_name = "Mount_Engine"
+		"turbo":
+			mount_name = str(_current_specs.get("turbo_mount", "Mount_Turbo"))
+		"nos":
+			mount_name = "Mount_NOS"
+		"gearbox":
+			mount_name = "Mount_Gearbox"
+		"tires":
+			mount_name = "Mount_Wheel_RL"
+		"chassis":
+			mount_name = "Mount_WheelieBar"
 	var m: Node3D = _find_mount(mount_name)
 	if m != null:
+		if category == "valves":
+			return m.global_position + Vector3(0.0, 0.18, 0.0)
 		return m.global_position
 	return global_position + Vector3(0.0, 0.7, 0.0)
 

@@ -14,23 +14,38 @@ func _ready() -> void:
 	load_game()
 
 func _ensure_car_config(car_id: String) -> void:
-	if car_configs.has(car_id) and car_configs[car_id] is Dictionary:
-		return
-	var default_installed: Dictionary = {}
-	var default_owned: Array = []
+	if not (car_configs.has(car_id) and car_configs[car_id] is Dictionary):
+		car_configs[car_id] = {
+			"installed": {},
+			"owned_parts": [],
+			"tuning": {"final_drive": 3.70, "tire_psi": 28.0},
+			"paint_idx": 0,
+			"best_time": 0.0
+		}
+	var cfg: Dictionary = car_configs[car_id] as Dictionary
+	if not (cfg.get("installed") is Dictionary):
+		cfg["installed"] = {}
+	if not (cfg.get("owned_parts") is Array):
+		cfg["owned_parts"] = []
+	if not (cfg.get("tuning") is Dictionary):
+		cfg["tuning"] = {"final_drive": 3.70, "tire_psi": 28.0}
+
+	var installed: Dictionary = cfg["installed"] as Dictionary
+	var owned: Array = cfg["owned_parts"] as Array
 	for cat: String in GameData.PART_CATEGORIES:
 		var cat_parts: Array = GameData.PARTS[cat] as Array
 		var stock_part: Dictionary = cat_parts[0] as Dictionary
 		var stock_id: String = str(stock_part["id"])
-		default_installed[cat] = stock_id
-		default_owned.append(stock_id)
-	car_configs[car_id] = {
-		"installed": default_installed,
-		"owned_parts": default_owned,
-		"tuning": {"final_drive": 3.70, "tire_psi": 28.0},
-		"paint_idx": 0,
-		"best_time": 0.0
-	}
+		if not owned.has(stock_id):
+			owned.append(stock_id)
+		var cur_pid: String = str(installed.get(cat, ""))
+		var valid_pid: bool = false
+		for p_var: Variant in cat_parts:
+			if p_var is Dictionary and str((p_var as Dictionary)["id"]) == cur_pid:
+				valid_pid = true
+				break
+		if not valid_pid:
+			installed[cat] = stock_id
 
 func get_current_car_data() -> Dictionary:
 	return GameData.get_car_by_id(current_car_id)
@@ -107,25 +122,32 @@ func compile_specs() -> Dictionary:
 	var cfg: Dictionary = get_current_config()
 	var tuning: Dictionary = cfg["tuning"] as Dictionary
 
-	var eng: Dictionary = get_installed_part("engine")
+	var pis: Dictionary = get_installed_part("pistons")
+	var val: Dictionary = get_installed_part("valves")
+	var blk: Dictionary = get_installed_part("block")
 	var trb: Dictionary = get_installed_part("turbo")
 	var nos: Dictionary = get_installed_part("nos")
 	var gb: Dictionary = get_installed_part("gearbox")
 	var tir: Dictionary = get_installed_part("tires")
 	var ch: Dictionary = get_installed_part("chassis")
 
-	var base_hp: float = (float(car["base_hp"]) + float(eng["hp_add"])) * float(eng["hp_mult"])
+	var internal_hp_add: float = float(pis["hp_add"]) + float(val["hp_add"]) + float(blk["hp_add"])
+	var internal_hp_mult: float = float(pis["hp_mult"]) * float(val["hp_mult"]) * float(blk["hp_mult"])
+	var base_hp: float = (float(car["base_hp"]) + internal_hp_add) * internal_hp_mult
 	var total_hp: float = base_hp * float(trb["hp_mult"]) * float(gb["eff"])
+
 	var raw_weight: float = (
 		float(car["base_weight"])
-		+ float(eng["weight"])
+		+ float(pis["weight"])
+		+ float(val["weight"])
+		+ float(blk["weight"])
 		+ float(trb["weight"])
 		+ float(nos["weight"])
 		+ float(gb["weight"])
 		+ float(tir["weight"])
 		+ float(ch["weight"])
 	)
-	var total_weight: float = maxf(620.0, raw_weight)
+	var total_weight: float = maxf(600.0, raw_weight)
 
 	var psi: float = float(tuning.get("tire_psi", 28.0))
 	var psi_bonus: float = (28.0 - psi) * 0.015
@@ -137,14 +159,19 @@ func compile_specs() -> Dictionary:
 		var preset: Dictionary = GameData.PAINT_PRESETS[paint_idx] as Dictionary
 		paint_col = preset["color"] as Color
 
-	var eng_model: String = str(eng["model"])
-	if eng_model.is_empty():
-		eng_model = str(car["stock_eng"])
+	var eng_model: String = str(car["stock_eng"])
+	var redline: float = clampf(
+		float(car.get("base_redline", 6800.0)) + float(pis["redline_add"]) + float(val["redline_add"]),
+		5800.0,
+		10500.0
+	)
+	var max_safe_boost: float = float(blk["base_max_boost"]) + float(pis["max_boost_add"])
+	var cur_boost_max: float = float(trb["boost_bar"])
 
 	var warnings: Array[String] = []
-	var turbo_overboost: bool = float(trb["boost_bar"]) > float(eng["max_boost"])
+	var turbo_overboost: bool = cur_boost_max > max_safe_boost
 	if turbo_overboost:
-		warnings.append("! Турбіна %.1f Bar занадто сильна для двигуна (ліміт %.1f Bar)!" % [float(trb["boost_bar"]), float(eng["max_boost"])])
+		warnings.append("! Наддув %.1f Bar перевищує міцність ШПГ/блоку (ліміт %.1f Bar)!" % [cur_boost_max, max_safe_boost])
 	if total_hp > 420.0 and total_grip < 1.38:
 		warnings.append("! Слабкий зачіп під %.0f к.с. — постав драг-сліки або знизь PSI." % total_hp)
 	if total_hp > 650.0 and not bool(ch["wheelie_bar"]):
@@ -165,11 +192,16 @@ func compile_specs() -> Dictionary:
 		"weight": total_weight,
 		"grip": total_grip,
 		"drag_cd": float(car["drag_cd"]),
-		"redline": float(eng["redline"]),
+		"redline": redline,
+		"max_safe_boost": max_safe_boost,
 		"engine_model": eng_model,
+		"pistons_model": str(pis["model"]),
+		"valves_model": str(val["model"]),
+		"block_model": str(blk["model"]),
 		"turbo_model": str(trb["model"]),
 		"turbo_mount": str(trb.get("mount", "Mount_Turbo")),
-		"boost_max": float(trb["boost_bar"]),
+		"boost_type": str(trb.get("boost_type", "na")),
+		"boost_max": cur_boost_max,
 		"spool_rate": float(trb["spool_rate"]),
 		"turbo_overboost": turbo_overboost,
 		"nos_model": str(nos["model"]),
@@ -243,4 +275,6 @@ func load_game() -> void:
 		selected_tournament_id = str(pdict.get("selected_tournament_id", "free"))
 		if pdict.get("car_configs") is Dictionary:
 			car_configs = pdict["car_configs"] as Dictionary
+		for cid_key: Variant in car_configs.keys():
+			_ensure_car_config(str(cid_key))
 		_ensure_car_config(current_car_id)
