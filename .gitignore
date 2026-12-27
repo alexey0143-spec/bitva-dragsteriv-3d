@@ -1,2 +1,14 @@
+# Godot 4 cache & auto-generated files
 .godot/
 *.import
+*.translation
+*.uid
+export_presets.cfg
+
+# Python & temp
+__pycache__/
+*.pyc
+*.tmp
+*.bak
+.DS_Store
+Thumbs.db

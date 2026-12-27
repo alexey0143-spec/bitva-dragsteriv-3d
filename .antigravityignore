@@ -1,0 +1,9 @@
+.godot/
+models/
+*.glb
+*.import
+*.png
+*.jpg
+*.jpeg
+*.uid
+__pycache__/
