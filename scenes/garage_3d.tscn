@@ -1,13 +1,13 @@
-[gd_scene load_steps=10 format=3]
+[gd_scene load_steps=12 format=3]
 
 [ext_resource type="Script" path="res://scripts/garage_3d.gd" id="1_garage"]
 [ext_resource type="Script" path="res://scripts/car_assembler_3d.gd" id="2_asm"]
 
 [sub_resource type="ProceduralSkyMaterial" id="SkyMat_1"]
-sky_top_color = Color(0.06, 0.09, 0.16, 1)
-sky_horizon_color = Color(0.14, 0.18, 0.26, 1)
-ground_bottom_color = Color(0.04, 0.05, 0.07, 1)
-ground_horizon_color = Color(0.10, 0.12, 0.16, 1)
+sky_top_color = Color(0.08, 0.11, 0.18, 1)
+sky_horizon_color = Color(0.19, 0.24, 0.34, 1)
+ground_bottom_color = Color(0.05, 0.06, 0.09, 1)
+ground_horizon_color = Color(0.14, 0.17, 0.23, 1)
 
 [sub_resource type="Sky" id="Sky_1"]
 sky_material = SubResource("SkyMat_1")
@@ -16,29 +16,39 @@ sky_material = SubResource("SkyMat_1")
 background_mode = 2
 sky = SubResource("Sky_1")
 ambient_light_source = 3
-ambient_light_energy = 0.75
+ambient_light_energy = 0.85
 tonemap_mode = 3
 glow_enabled = true
-glow_intensity = 0.45
-glow_bloom = 0.12
+glow_intensity = 0.42
+glow_bloom = 0.10
 
 [sub_resource type="StandardMaterial3D" id="FloorMat_1"]
-albedo_color = Color(0.11, 0.12, 0.15, 1)
-metallic = 0.25
-roughness = 0.38
+albedo_color = Color(0.09, 0.105, 0.135, 1)
+metallic = 0.30
+roughness = 0.34
 
 [sub_resource type="PlaneMesh" id="FloorMesh_1"]
-size = Vector2(36, 36)
+size = Vector2(42, 42)
 
 [sub_resource type="StandardMaterial3D" id="PlatformMat_1"]
-albedo_color = Color(0.18, 0.20, 0.25, 1)
-metallic = 0.65
-roughness = 0.25
+albedo_color = Color(0.16, 0.185, 0.23, 1)
+metallic = 0.62
+roughness = 0.24
 
 [sub_resource type="CylinderMesh" id="PlatformMesh_1"]
 top_radius = 3.9
-bottom_radius = 4.1
+bottom_radius = 4.15
 height = 0.12
+
+[sub_resource type="StandardMaterial3D" id="RingMat_1"]
+albedo_color = Color(0.20, 0.82, 1.0, 1)
+emission_enabled = true
+emission = Color(0.14, 0.72, 1.0, 1)
+emission_energy_multiplier = 1.8
+
+[sub_resource type="TorusMesh" id="RingMesh_1"]
+inner_radius = 3.86
+outer_radius = 3.94
 
 [node name="Garage3D" type="Node3D"]
 script = ExtResource("1_garage")
@@ -48,20 +58,23 @@ environment = SubResource("Env_1")
 
 [node name="KeyLight" type="DirectionalLight3D" parent="."]
 transform = Transform3D(0.766044, -0.454519, 0.454519, 0.000000, 0.707107, 0.707107, -0.642788, -0.541675, 0.541675, 4.000000, 8.000000, 5.000000)
-light_energy = 1.45
+light_color = Color(1, 0.98, 0.95, 1)
+light_energy = 1.65
 shadow_enabled = true
 
 [node name="RimLight" type="OmniLight3D" parent="."]
-transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -4.5, 3.2, -3.5)
-light_color = Color(0.45, 0.75, 1, 1)
-light_energy = 2.6
-omni_range = 16.0
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -5.2, 4.2, -4.5)
+light_color = Color(0.50, 0.78, 1, 1)
+light_energy = 1.55
+omni_range = 18.0
 
 [node name="FillLight" type="OmniLight3D" parent="."]
-transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 4.5, 2.5, 3.8)
-light_color = Color(1, 0.92, 0.82, 1)
-light_energy = 1.8
-omni_range = 14.0
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 4.8, 3.6, 4.6)
+light_color = Color(1, 0.94, 0.86, 1)
+light_energy = 1.45
+omni_range = 16.0
+
+[node name="StudioRoot" type="Node3D" parent="."]
 
 [node name="GarageFloor" type="MeshInstance3D" parent="."]
 mesh = SubResource("FloorMesh_1")
@@ -72,6 +85,11 @@ transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, -0.06, 0)
 mesh = SubResource("PlatformMesh_1")
 surface_material_override/0 = SubResource("PlatformMat_1")
 
+[node name="TurntableRing" type="MeshInstance3D" parent="."]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0.005, 0)
+mesh = SubResource("RingMesh_1")
+surface_material_override/0 = SubResource("RingMat_1")
+
 [node name="CarAnchor" type="Node3D" parent="."]
 script = ExtResource("2_asm")
 
@@ -80,160 +98,246 @@ transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0.8, 0)
 
 [node name="Camera3D" type="Camera3D" parent="CameraPivot"]
 transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 6.2)
-fov = 48.0
+fov = 46.0
 
 [node name="UI" type="CanvasLayer" parent="."]
 
-[node name="TopBar" type="ColorRect" parent="UI"]
-offset_right = 1280.0
-offset_bottom = 62.0
-color = Color(0.07, 0.08, 0.11, 0.84)
+[node name="Root" type="Control" parent="UI"]
+layout_mode = 3
+anchors_preset = 15
+anchor_right = 1.0
+anchor_bottom = 1.0
+grow_horizontal = 2
+grow_vertical = 2
+mouse_filter = 2
 
-[node name="CarTitleLabel" type="Label" parent="UI/TopBar"]
-offset_left = 18.0
-offset_top = 12.0
-offset_right = 560.0
-offset_bottom = 52.0
-theme_override_font_sizes/font_size = 26
-text = "ВАЗ-2107 [Тир 1]"
+[node name="TopBar" type="PanelContainer" parent="UI/Root"]
+layout_mode = 1
+anchors_preset = 10
+anchor_right = 1.0
+offset_left = 12.0
+offset_top = 10.0
+offset_right = -12.0
+offset_bottom = 66.0
+grow_horizontal = 2
 
-[node name="MoneyLabel" type="Label" parent="UI/TopBar"]
-offset_left = 840.0
-offset_top = 12.0
-offset_right = 1260.0
-offset_bottom = 52.0
-theme_override_colors/font_color = Color(0.32, 0.96, 0.48, 1)
-theme_override_font_sizes/font_size = 26
+[node name="TopHBox" type="HBoxContainer" parent="UI/Root/TopBar"]
+layout_mode = 2
+theme_override_constants/separation = 14
+
+[node name="TierBadge" type="Label" parent="UI/Root/TopBar/TopHBox"]
+layout_mode = 2
+theme_override_colors/font_color = Color(0.28, 0.86, 1, 1)
+theme_override_font_sizes/font_size = 18
+text = "ТИР 1"
+vertical_alignment = 1
+
+[node name="CarTitleLabel" type="Label" parent="UI/Root/TopBar/TopHBox"]
+layout_mode = 2
+size_flags_horizontal = 3
+theme_override_colors/font_color = Color(0.96, 0.98, 1, 1)
+theme_override_font_sizes/font_size = 24
+text = "ВАЗ-2107"
+vertical_alignment = 1
+
+[node name="TourneyBadge" type="Label" parent="UI/Root/TopBar/TopHBox"]
+layout_mode = 2
+theme_override_colors/font_color = Color(0.75, 0.84, 0.95, 1)
+theme_override_font_sizes/font_size = 15
+text = "Режим: Вільний заїзд"
+vertical_alignment = 1
+
+[node name="MoneyLabel" type="Label" parent="UI/Root/TopBar/TopHBox"]
+layout_mode = 2
+custom_minimum_size = Vector2(140, 0)
+theme_override_colors/font_color = Color(0.30, 0.98, 0.52, 1)
+theme_override_font_sizes/font_size = 25
 text = "$2500"
 horizontal_alignment = 2
+vertical_alignment = 1
 
-[node name="XRayBtn" type="Button" parent="UI"]
-offset_left = 18.0
-offset_top = 74.0
-offset_right = 200.0
-offset_bottom = 120.0
-theme_override_font_sizes/font_size = 18
+[node name="ToolsBar" type="HBoxContainer" parent="UI/Root"]
+layout_mode = 1
+offset_left = 14.0
+offset_top = 76.0
+offset_right = 510.0
+offset_bottom = 118.0
+theme_override_constants/separation = 8
+
+[node name="XRayBtn" type="Button" parent="UI/Root/ToolsBar"]
+layout_mode = 2
+custom_minimum_size = Vector2(168, 42)
+theme_override_font_sizes/font_size = 16
 text = "X-RAY: ВИМК"
 
-[node name="CamResetBtn" type="Button" parent="UI"]
-offset_left = 210.0
-offset_top = 74.0
-offset_right = 355.0
-offset_bottom = 120.0
-theme_override_font_sizes/font_size = 16
+[node name="CamResetBtn" type="Button" parent="UI/Root/ToolsBar"]
+layout_mode = 2
+custom_minimum_size = Vector2(138, 42)
+theme_override_font_sizes/font_size = 15
 text = "Скинути вид"
 
-[node name="ZoomInBtn" type="Button" parent="UI"]
-offset_left = 365.0
-offset_top = 74.0
-offset_right = 415.0
-offset_bottom = 120.0
-theme_override_font_sizes/font_size = 22
+[node name="ZoomInBtn" type="Button" parent="UI/Root/ToolsBar"]
+layout_mode = 2
+custom_minimum_size = Vector2(46, 42)
+theme_override_font_sizes/font_size = 20
 text = "+"
 
-[node name="ZoomOutBtn" type="Button" parent="UI"]
-offset_left = 422.0
-offset_top = 74.0
-offset_right = 472.0
-offset_bottom = 120.0
-theme_override_font_sizes/font_size = 22
+[node name="ZoomOutBtn" type="Button" parent="UI/Root/ToolsBar"]
+layout_mode = 2
+custom_minimum_size = Vector2(46, 42)
+theme_override_font_sizes/font_size = 20
 text = "-"
 
-[node name="HintLabel" type="Label" parent="UI"]
+[node name="HintLabel" type="Label" parent="UI/Root"]
+layout_mode = 1
 offset_left = 18.0
-offset_top = 128.0
-offset_right = 460.0
-offset_bottom = 156.0
-theme_override_colors/font_color = Color(0.75, 0.82, 0.9, 0.78)
-theme_override_font_sizes/font_size = 14
-text = "Свайпай по екрану, щоб крутити 3D-машину"
+offset_top = 122.0
+offset_right = 490.0
+offset_bottom = 146.0
+theme_override_colors/font_color = Color(0.70, 0.80, 0.92, 0.78)
+theme_override_font_sizes/font_size = 13
+text = "Свайпай по 3D-сцені, щоб оглядати авто та двигун"
 
-[node name="StatsBox" type="ColorRect" parent="UI"]
-offset_left = 18.0
-offset_top = 492.0
-offset_right = 720.0
-offset_bottom = 632.0
-color = Color(0.07, 0.08, 0.11, 0.84)
-
-[node name="StatsLabel" type="Label" parent="UI/StatsBox"]
+[node name="LeftBottom" type="VBoxContainer" parent="UI/Root"]
+layout_mode = 1
+anchors_preset = 2
+anchor_top = 1.0
+anchor_bottom = 1.0
 offset_left = 14.0
-offset_top = 10.0
-offset_right = 360.0
-offset_bottom = 132.0
-theme_override_font_sizes/font_size = 18
+offset_top = -246.0
+offset_right = 720.0
+offset_bottom = -12.0
+grow_vertical = 0
+theme_override_constants/separation = 8
+
+[node name="StatsBox" type="PanelContainer" parent="UI/Root/LeftBottom"]
+layout_mode = 2
+size_flags_vertical = 3
+
+[node name="StatsVBox" type="VBoxContainer" parent="UI/Root/LeftBottom/StatsBox"]
+layout_mode = 2
+theme_override_constants/separation = 6
+
+[node name="MetricsGrid" type="GridContainer" parent="UI/Root/LeftBottom/StatsBox/StatsVBox"]
+layout_mode = 2
+theme_override_constants/h_separation = 16
+theme_override_constants/v_separation = 5
+columns = 2
+
+[node name="HpBarRow" type="HBoxContainer" parent="UI/Root/LeftBottom/StatsBox/StatsVBox"]
+layout_mode = 2
+theme_override_constants/separation = 8
+
+[node name="HpCapLabel" type="Label" parent="UI/Root/LeftBottom/StatsBox/StatsVBox/HpBarRow"]
+layout_mode = 2
+custom_minimum_size = Vector2(95, 0)
+theme_override_colors/font_color = Color(0.74, 0.84, 0.96, 1)
+theme_override_font_sizes/font_size = 13
+text = "ПОТУЖНІСТЬ"
+
+[node name="HpBar" type="ProgressBar" parent="UI/Root/LeftBottom/StatsBox/StatsVBox/HpBarRow"]
+layout_mode = 2
+size_flags_horizontal = 3
+custom_minimum_size = Vector2(0, 14)
+max_value = 2500.0
+value = 150.0
+show_percentage = false
+
+[node name="GripCapLabel" type="Label" parent="UI/Root/LeftBottom/StatsBox/StatsVBox/HpBarRow"]
+layout_mode = 2
+custom_minimum_size = Vector2(56, 0)
+theme_override_colors/font_color = Color(0.74, 0.84, 0.96, 1)
+theme_override_font_sizes/font_size = 13
+text = "ЗАЧІП"
+horizontal_alignment = 2
+
+[node name="GripBar" type="ProgressBar" parent="UI/Root/LeftBottom/StatsBox/StatsVBox/HpBarRow"]
+layout_mode = 2
+size_flags_horizontal = 3
+custom_minimum_size = Vector2(0, 14)
+max_value = 3.2
+value = 1.0
+show_percentage = false
+
+[node name="StatsLabel" type="Label" parent="UI/Root/LeftBottom/StatsBox/StatsVBox"]
+layout_mode = 2
+theme_override_colors/font_color = Color(0.92, 0.95, 1, 1)
+theme_override_font_sizes/font_size = 15
 text = "Характеристики"
 
-[node name="WarningsLabel" type="Label" parent="UI/StatsBox"]
-offset_left = 368.0
-offset_top = 10.0
-offset_right = 692.0
-offset_bottom = 132.0
-theme_override_colors/font_color = Color(1, 0.75, 0.25, 1)
-theme_override_font_sizes/font_size = 14
+[node name="WarningsLabel" type="Label" parent="UI/Root/LeftBottom/StatsBox/StatsVBox"]
+layout_mode = 2
+theme_override_colors/font_color = Color(1, 0.78, 0.25, 1)
+theme_override_font_sizes/font_size = 13
 autowrap_mode = 3
 
-[node name="RaceBtn" type="Button" parent="UI"]
-offset_left = 18.0
-offset_top = 642.0
-offset_right = 720.0
-offset_bottom = 706.0
-theme_override_font_sizes/font_size = 26
+[node name="RaceBtn" type="Button" parent="UI/Root/LeftBottom"]
+layout_mode = 2
+custom_minimum_size = Vector2(0, 56)
+theme_override_colors/font_color = Color(1, 1, 1, 1)
+theme_override_font_sizes/font_size = 22
 text = "НА 3D-ЗАЇЗД (400м) ->"
 
-[node name="RightPanel" type="ColorRect" parent="UI"]
-offset_left = 740.0
+[node name="RightPanel" type="PanelContainer" parent="UI/Root"]
+layout_mode = 1
+anchors_preset = 11
+anchor_left = 1.0
+anchor_right = 1.0
+anchor_bottom = 1.0
+offset_left = -536.0
 offset_top = 74.0
-offset_right = 1264.0
-offset_bottom = 706.0
-color = Color(0.08, 0.095, 0.13, 0.90)
+offset_right = -12.0
+offset_bottom = -12.0
+grow_horizontal = 0
+grow_vertical = 2
 
-[node name="TabsBar" type="HBoxContainer" parent="UI/RightPanel"]
-offset_left = 10.0
-offset_top = 10.0
-offset_right = 514.0
-offset_bottom = 54.0
-theme_override_constants/separation = 5
+[node name="RightVBox" type="VBoxContainer" parent="UI/Root/RightPanel"]
+layout_mode = 2
+theme_override_constants/separation = 8
 
-[node name="TabParts" type="Button" parent="UI/RightPanel/TabsBar"]
+[node name="TabsBar" type="HBoxContainer" parent="UI/Root/RightPanel/RightVBox"]
+layout_mode = 2
+theme_override_constants/separation = 6
+
+[node name="TabParts" type="Button" parent="UI/Root/RightPanel/RightVBox/TabsBar"]
 layout_mode = 2
 size_flags_horizontal = 3
-theme_override_font_sizes/font_size = 16
+custom_minimum_size = Vector2(0, 40)
+theme_override_font_sizes/font_size = 15
 text = "Тюнінг"
 
-[node name="TabTuning" type="Button" parent="UI/RightPanel/TabsBar"]
+[node name="TabTuning" type="Button" parent="UI/Root/RightPanel/RightVBox/TabsBar"]
 layout_mode = 2
 size_flags_horizontal = 3
-theme_override_font_sizes/font_size = 16
+custom_minimum_size = Vector2(0, 40)
+theme_override_font_sizes/font_size = 15
 text = "Налашт."
 
-[node name="TabCars" type="Button" parent="UI/RightPanel/TabsBar"]
+[node name="TabCars" type="Button" parent="UI/Root/RightPanel/RightVBox/TabsBar"]
 layout_mode = 2
 size_flags_horizontal = 3
-theme_override_font_sizes/font_size = 16
+custom_minimum_size = Vector2(0, 40)
+theme_override_font_sizes/font_size = 15
 text = "Автосалон"
 
-[node name="TabTourneys" type="Button" parent="UI/RightPanel/TabsBar"]
+[node name="TabTourneys" type="Button" parent="UI/Root/RightPanel/RightVBox/TabsBar"]
 layout_mode = 2
 size_flags_horizontal = 3
-theme_override_font_sizes/font_size = 16
+custom_minimum_size = Vector2(0, 40)
+theme_override_font_sizes/font_size = 15
 text = "Турніри"
 
-[node name="SubBar" type="GridContainer" parent="UI/RightPanel"]
-offset_left = 10.0
-offset_top = 60.0
-offset_right = 514.0
-offset_bottom = 136.0
+[node name="SubBar" type="GridContainer" parent="UI/Root/RightPanel/RightVBox"]
+layout_mode = 2
 theme_override_constants/h_separation = 5
 theme_override_constants/v_separation = 5
 columns = 4
 
-[node name="Scroll" type="ScrollContainer" parent="UI/RightPanel"]
-offset_left = 10.0
-offset_top = 144.0
-offset_right = 514.0
-offset_bottom = 622.0
+[node name="Scroll" type="ScrollContainer" parent="UI/Root/RightPanel/RightVBox"]
+layout_mode = 2
+size_flags_vertical = 3
 
-[node name="ContentVBox" type="VBoxContainer" parent="UI/RightPanel/Scroll"]
+[node name="ContentVBox" type="VBoxContainer" parent="UI/Root/RightPanel/RightVBox/Scroll"]
 layout_mode = 2
 size_flags_horizontal = 3
-theme_override_constants/separation = 8
+theme_override_constants/separation = 7

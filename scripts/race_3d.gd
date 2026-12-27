@@ -1,6 +1,7 @@
 extends Node3D
 
 const GameData = preload("res://scripts/game_data.gd")
+const UITheme = preload("res://scripts/ui_theme.gd")
 const RACE_DISTANCE_M: float = 400.0
 
 @onready var track_root: Node3D = $TrackRoot
@@ -8,33 +9,38 @@ const RACE_DISTANCE_M: float = 400.0
 @onready var bot_car: CarAssembler3D = $BotCar
 @onready var cam: Camera3D = $Camera3D
 
-@onready var info_lbl: Label = $HUD/InfoLabel
-@onready var status_lbl: Label = $HUD/StatusLabel
-@onready var player_dot: ColorRect = $HUD/ProgressBg/PlayerDot
-@onready var bot_dot: ColorRect = $HUD/ProgressBg/BotDot
+@onready var telemetry_bg: PanelContainer = $HUD/Root/TelemetryBg
+@onready var gear_big_lbl: Label = $HUD/Root/TelemetryBg/TeleHBox/GearBoxV/GearBigLabel
+@onready var info_lbl: Label = $HUD/Root/TelemetryBg/TeleHBox/InfoLabel
+@onready var status_lbl: Label = $HUD/Root/StatusLabel
+@onready var progress_bg: Panel = $HUD/Root/ProgressBg
+@onready var player_dot: ColorRect = $HUD/Root/ProgressBg/PlayerDot
+@onready var bot_dot: ColorRect = $HUD/Root/ProgressBg/BotDot
 
-@onready var tree_panel: ColorRect = $HUD/TreePanel
-@onready var l1: ColorRect = $HUD/TreePanel/Light1
-@onready var l2: ColorRect = $HUD/TreePanel/Light2
-@onready var l3: ColorRect = $HUD/TreePanel/Light3
-@onready var l_green: ColorRect = $HUD/TreePanel/LightGreen
+@onready var tree_panel: Panel = $HUD/Root/TreePanel
+@onready var l1: ColorRect = $HUD/Root/TreePanel/Light1
+@onready var l2: ColorRect = $HUD/Root/TreePanel/Light2
+@onready var l3: ColorRect = $HUD/Root/TreePanel/Light3
+@onready var l_green: ColorRect = $HUD/Root/TreePanel/LightGreen
 
-@onready var tach_lbl: Label = $HUD/GaugesBg/TachLabel
-@onready var boost_lbl: Label = $HUD/GaugesBg/BoostLabel
-@onready var tach_bar: ProgressBar = $HUD/GaugesBg/TachBar
-@onready var boost_bar: ProgressBar = $HUD/GaugesBg/BoostBar
-@onready var nos_bar: ProgressBar = $HUD/GaugesBg/NosBar
-@onready var heat_lbl: Label = $HUD/GaugesBg/HeatLabel
+@onready var gauges_bg: PanelContainer = $HUD/Root/GaugesBg
+@onready var tach_lbl: Label = $HUD/Root/GaugesBg/GaugesVBox/TopLabels/TachLabel
+@onready var boost_lbl: Label = $HUD/Root/GaugesBg/GaugesVBox/TopLabels/BoostLabel
+@onready var tach_bar: ProgressBar = $HUD/Root/GaugesBg/GaugesVBox/TachBar
+@onready var boost_bar: ProgressBar = $HUD/Root/GaugesBg/GaugesVBox/SubBars/BoostBar
+@onready var nos_bar: ProgressBar = $HUD/Root/GaugesBg/GaugesVBox/SubBars/NosBar
+@onready var heat_lbl: Label = $HUD/Root/GaugesBg/GaugesVBox/HeatLabel
 
-@onready var clutch_btn: Button = $HUD/ClutchBtn
-@onready var shift_up_btn: Button = $HUD/ShiftUpBtn
-@onready var shift_down_btn: Button = $HUD/ShiftDownBtn
-@onready var nos_btn: Button = $HUD/NosBtn
-@onready var gas_btn: Button = $HUD/GasBtn
-@onready var cam_mode_btn: Button = $HUD/CamModeBtn
-@onready var top_garage_btn: Button = $HUD/TopGarageBtn
-@onready var restart_btn: Button = $HUD/RestartBtn
-@onready var garage_btn: Button = $HUD/GarageBtn
+@onready var clutch_btn: Button = $HUD/Root/ClutchBtn
+@onready var shift_up_btn: Button = $HUD/Root/ShiftUpBtn
+@onready var shift_down_btn: Button = $HUD/Root/ShiftDownBtn
+@onready var nos_btn: Button = $HUD/Root/NosBtn
+@onready var gas_btn: Button = $HUD/Root/GasBtn
+@onready var cam_mode_btn: Button = $HUD/Root/TopRightBar/CamModeBtn
+@onready var top_garage_btn: Button = $HUD/Root/TopRightBar/TopGarageBtn
+@onready var finish_actions: HBoxContainer = $HUD/Root/FinishActions
+@onready var restart_btn: Button = $HUD/Root/FinishActions/RestartBtn
+@onready var garage_btn: Button = $HUD/Root/FinishActions/GarageBtn
 
 var specs: Dictionary = {}
 var tourney: Dictionary = {}
@@ -79,6 +85,7 @@ func _ready() -> void:
 	specs = GameManager.compile_specs()
 	tourney = GameManager.get_selected_tournament()
 
+	_apply_hud_theme()
 	_build_3d_drag_strip()
 	player_car.build_car(specs)
 	_setup_bot()
@@ -104,9 +111,30 @@ func _ready() -> void:
 	garage_btn.pressed.connect(_on_go_garage)
 	top_garage_btn.pressed.connect(_on_go_garage)
 
-	restart_btn.visible = false
-	garage_btn.visible = false
+	finish_actions.visible = false
 	status_lbl.text = "ТРИМАЙ ЗЧЕПЛЕННЯ + ГАЗ ДЛЯ ЛАУНЧА!"
+
+func _apply_hud_theme() -> void:
+	var panel_bg: Color = Color(0.05, 0.07, 0.11, 0.88)
+	var border_c: Color = Color(0.22, 0.44, 0.68, 0.72)
+	telemetry_bg.add_theme_stylebox_override("panel", UITheme.make_panel_style(panel_bg, border_c, 12, 1))
+	progress_bg.add_theme_stylebox_override("panel", UITheme.make_panel_style(panel_bg, border_c, 10, 1))
+	tree_panel.add_theme_stylebox_override("panel", UITheme.make_panel_style(Color(0.06, 0.07, 0.09, 0.92), Color(0.35, 0.40, 0.48, 0.85), 12, 2))
+	gauges_bg.add_theme_stylebox_override("panel", UITheme.make_panel_style(panel_bg, border_c, 12, 1))
+
+	UITheme.style_button(clutch_btn, Color(0.16, 0.18, 0.25, 0.90), Color(0.45, 0.56, 0.74, 0.9), 12)
+	UITheme.style_accent_button(shift_up_btn, Color(0.25, 0.88, 1.0, 1.0), 12)
+	UITheme.style_button(shift_down_btn, Color(0.12, 0.15, 0.22, 0.90), Color(0.34, 0.46, 0.64, 0.85), 10)
+	UITheme.style_accent_button(nos_btn, Color(0.16, 0.68, 1.0, 1.0), 14)
+	UITheme.style_cta_button(gas_btn, Color(0.14, 0.66, 0.30, 0.94), 14)
+	UITheme.style_button(cam_mode_btn, Color(0.10, 0.13, 0.20, 0.90), border_c, 9)
+	UITheme.style_button(top_garage_btn, Color(0.14, 0.12, 0.18, 0.90), Color(0.55, 0.42, 0.68, 0.8), 9)
+	UITheme.style_cta_button(restart_btn, Color(0.14, 0.60, 0.32, 0.96), 11)
+	UITheme.style_button(garage_btn, Color(0.14, 0.18, 0.28, 0.96), border_c, 11)
+
+	UITheme.style_progress_bar(tach_bar, Color(0.04, 0.05, 0.08, 0.95), Color(0.24, 0.86, 0.52, 1.0), 6)
+	UITheme.style_progress_bar(boost_bar, Color(0.04, 0.05, 0.08, 0.95), Color(0.22, 0.78, 1.0, 1.0), 5)
+	UITheme.style_progress_bar(nos_bar, Color(0.04, 0.05, 0.08, 0.95), Color(0.28, 0.54, 1.0, 1.0), 5)
 
 func _set_gas(v: bool) -> void:
 	gas_held = v
@@ -504,20 +532,21 @@ func _finish_player() -> void:
 	status_lbl.text = "%s (+$%d)\n400м: %.2f с | Фініш: %.0f км/год | 0-100: %s" % [
 		"ПЕРЕМОГА!" if won else "ПОРАЗКА", prize, p_finish_time, p_trap_kmh, t100_s
 	]
-	restart_btn.visible = true
-	garage_btn.visible = true
+	finish_actions.visible = true
 
 func _update_ui() -> void:
 	var kmh: int = int(p_speed * 3.6)
 	var p_dist: float = clampf(player_car.position.z, 0.0, RACE_DISTANCE_M)
 	var b_dist: float = clampf(bot_car.position.z, 0.0, RACE_DISTANCE_M)
 
-	info_lbl.text = "Швидкість: %d км/год\nПередача: %d / %d\nДистанція: %d / 400 м\nЧас: %.2f с" % [
-		kmh, p_gear, gear_ratios.size(), int(p_dist), race_time
+	gear_big_lbl.text = "%d" % p_gear
+	info_lbl.text = "%d км/год\nДистанція: %d / 400 м\nЧас: %.2f с  (%d/%d пер.)" % [
+		kmh, int(p_dist), race_time, p_gear, gear_ratios.size()
 	]
 
-	player_dot.position.x = 6.0 + (p_dist / RACE_DISTANCE_M) * 504.0
-	bot_dot.position.x = 6.0 + (b_dist / RACE_DISTANCE_M) * 504.0
+	var track_px: float = maxf(120.0, progress_bg.size.x - 96.0)
+	player_dot.position.x = 38.0 + (p_dist / RACE_DISTANCE_M) * track_px
+	bot_dot.position.x = 38.0 + (b_dist / RACE_DISTANCE_M) * track_px
 
 	tach_lbl.text = "RPM: %d" % int(p_rpm)
 	boost_lbl.text = "BOOST: %.2f Bar" % p_boost
@@ -529,12 +558,15 @@ func _update_ui() -> void:
 	nos_bar.value = nos_pct
 
 	var grip_s: String = "БУКС!" if p_slip_ratio > 0.15 else ("ВІЛЛІ!" if p_wheelie_angle > 0.07 else "OK")
-	heat_lbl.text = "Зачіп: %s | NOS: %d%%" % [grip_s, int(nos_pct)]
+	heat_lbl.text = "Зачіп: %s  |  NOS: %d%%" % [grip_s, int(nos_pct)]
 
 	var redline: float = float(specs["redline"])
 	if p_rpm >= redline * 0.96:
-		tach_bar.modulate = Color(1.0, 0.22, 0.22)
+		tach_bar.modulate = Color(1.0, 0.28, 0.28)
+		gear_big_lbl.modulate = Color(1.0, 0.30, 0.30)
 	elif p_rpm >= redline * 0.82:
-		tach_bar.modulate = Color(0.22, 1.0, 0.38)
+		tach_bar.modulate = Color(0.28, 1.0, 0.48)
+		gear_big_lbl.modulate = Color(0.30, 1.0, 0.55)
 	else:
-		tach_bar.modulate = Color(0.85, 0.92, 1.0)
+		tach_bar.modulate = Color(0.88, 0.94, 1.0)
+		gear_big_lbl.modulate = Color(1.0, 1.0, 1.0)

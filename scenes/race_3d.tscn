@@ -17,11 +17,11 @@ sky_material = SubResource("SkyMat_Race")
 background_mode = 2
 sky = SubResource("Sky_Race")
 ambient_light_source = 3
-ambient_light_energy = 0.80
+ambient_light_energy = 0.84
 tonemap_mode = 3
 glow_enabled = true
-glow_intensity = 0.55
-glow_bloom = 0.14
+glow_intensity = 0.50
+glow_bloom = 0.12
 fog_enabled = true
 fog_light_color = Color(0.32, 0.25, 0.24, 1)
 fog_density = 0.0018
@@ -34,7 +34,7 @@ environment = SubResource("Env_Race")
 
 [node name="SunLight" type="DirectionalLight3D" parent="."]
 transform = Transform3D(0.866025, -0.250000, 0.433013, 0.000000, 0.866025, 0.500000, -0.500000, -0.433013, 0.750000, 0.000000, 18.000000, 0.000000)
-light_color = Color(1, 0.90, 0.76, 1)
+light_color = Color(1, 0.92, 0.80, 1)
 light_energy = 1.65
 shadow_enabled = true
 
@@ -55,211 +55,353 @@ far = 1200.0
 
 [node name="HUD" type="CanvasLayer" parent="."]
 
-[node name="TelemetryBg" type="ColorRect" parent="HUD"]
-offset_left = 16.0
-offset_top = 14.0
-offset_right = 345.0
-offset_bottom = 152.0
-color = Color(0.06, 0.08, 0.12, 0.80)
+[node name="Root" type="Control" parent="HUD"]
+layout_mode = 3
+anchors_preset = 15
+anchor_right = 1.0
+anchor_bottom = 1.0
+grow_horizontal = 2
+grow_vertical = 2
+mouse_filter = 2
 
-[node name="InfoLabel" type="Label" parent="HUD"]
-offset_left = 26.0
-offset_top = 20.0
-offset_right = 338.0
-offset_bottom = 146.0
-theme_override_font_sizes/font_size = 20
-
-[node name="ProgressBg" type="ColorRect" parent="HUD"]
-offset_left = 375.0
-offset_top = 18.0
-offset_right = 905.0
-offset_bottom = 52.0
-color = Color(0.06, 0.08, 0.12, 0.80)
-
-[node name="BotDot" type="ColorRect" parent="HUD/ProgressBg"]
-offset_left = 6.0
-offset_top = 4.0
-offset_right = 20.0
-offset_bottom = 16.0
-color = Color(0.95, 0.30, 0.25, 1)
-
-[node name="PlayerDot" type="ColorRect" parent="HUD/ProgressBg"]
-offset_left = 6.0
-offset_top = 19.0
-offset_right = 20.0
-offset_bottom = 31.0
-color = Color(0.25, 0.96, 0.45, 1)
-
-[node name="TreePanel" type="ColorRect" parent="HUD"]
-offset_left = 595.0
-offset_top = 64.0
-offset_right = 685.0
-offset_bottom = 220.0
-color = Color(0.07, 0.08, 0.10, 0.88)
-
-[node name="Light1" type="ColorRect" parent="HUD/TreePanel"]
-offset_left = 27.0
+[node name="TelemetryBg" type="PanelContainer" parent="HUD/Root"]
+layout_mode = 1
+offset_left = 14.0
 offset_top = 12.0
-offset_right = 63.0
+offset_right = 338.0
+offset_bottom = 148.0
+
+[node name="TeleHBox" type="HBoxContainer" parent="HUD/Root/TelemetryBg"]
+layout_mode = 2
+theme_override_constants/separation = 12
+
+[node name="GearBoxV" type="VBoxContainer" parent="HUD/Root/TelemetryBg/TeleHBox"]
+layout_mode = 2
+custom_minimum_size = Vector2(72, 0)
+alignment = 1
+
+[node name="GearCap" type="Label" parent="HUD/Root/TelemetryBg/TeleHBox/GearBoxV"]
+layout_mode = 2
+theme_override_colors/font_color = Color(0.65, 0.78, 0.94, 1)
+theme_override_font_sizes/font_size = 12
+text = "ПЕРЕДАЧА"
+horizontal_alignment = 1
+
+[node name="GearBigLabel" type="Label" parent="HUD/Root/TelemetryBg/TeleHBox/GearBoxV"]
+layout_mode = 2
+theme_override_colors/font_color = Color(0.28, 0.95, 0.62, 1)
+theme_override_font_sizes/font_size = 44
+text = "1"
+horizontal_alignment = 1
+
+[node name="InfoLabel" type="Label" parent="HUD/Root/TelemetryBg/TeleHBox"]
+layout_mode = 2
+size_flags_horizontal = 3
+theme_override_colors/font_color = Color(0.94, 0.97, 1, 1)
+theme_override_font_sizes/font_size = 17
+vertical_alignment = 1
+
+[node name="ProgressBg" type="Panel" parent="HUD/Root"]
+layout_mode = 1
+anchors_preset = 5
+anchor_left = 0.5
+anchor_right = 0.5
+offset_left = -260.0
+offset_top = 16.0
+offset_right = 260.0
+offset_bottom = 52.0
+grow_horizontal = 2
+
+[node name="StartTag" type="Label" parent="HUD/Root/ProgressBg"]
+layout_mode = 0
+offset_left = 8.0
+offset_top = 7.0
+offset_right = 46.0
+offset_bottom = 29.0
+theme_override_colors/font_color = Color(0.65, 0.75, 0.88, 0.8)
+theme_override_font_sizes/font_size = 12
+text = "0м"
+
+[node name="FinishTag" type="Label" parent="HUD/Root/ProgressBg"]
+layout_mode = 1
+anchors_preset = 1
+anchor_left = 1.0
+anchor_right = 1.0
+offset_left = -46.0
+offset_top = 7.0
+offset_right = -8.0
+offset_bottom = 29.0
+grow_horizontal = 0
+theme_override_colors/font_color = Color(1, 0.82, 0.35, 0.9)
+theme_override_font_sizes/font_size = 12
+text = "400м"
+horizontal_alignment = 2
+
+[node name="BotDot" type="ColorRect" parent="HUD/Root/ProgressBg"]
+layout_mode = 0
+offset_left = 36.0
+offset_top = 5.0
+offset_right = 52.0
+offset_bottom = 16.0
+color = Color(0.96, 0.30, 0.25, 1)
+
+[node name="PlayerDot" type="ColorRect" parent="HUD/Root/ProgressBg"]
+layout_mode = 0
+offset_left = 36.0
+offset_top = 20.0
+offset_right = 52.0
+offset_bottom = 31.0
+color = Color(0.25, 0.96, 0.50, 1)
+
+[node name="TreePanel" type="Panel" parent="HUD/Root"]
+layout_mode = 1
+anchors_preset = 5
+anchor_left = 0.5
+anchor_right = 0.5
+offset_left = -46.0
+offset_top = 62.0
+offset_right = 46.0
+offset_bottom = 222.0
+grow_horizontal = 2
+
+[node name="Light1" type="ColorRect" parent="HUD/Root/TreePanel"]
+layout_mode = 0
+offset_left = 28.0
+offset_top = 12.0
+offset_right = 64.0
 offset_bottom = 42.0
 color = Color(0.25, 0.22, 0.08, 1)
 
-[node name="Light2" type="ColorRect" parent="HUD/TreePanel"]
-offset_left = 27.0
+[node name="Light2" type="ColorRect" parent="HUD/Root/TreePanel"]
+layout_mode = 0
+offset_left = 28.0
 offset_top = 48.0
-offset_right = 63.0
+offset_right = 64.0
 offset_bottom = 78.0
 color = Color(0.25, 0.22, 0.08, 1)
 
-[node name="Light3" type="ColorRect" parent="HUD/TreePanel"]
-offset_left = 27.0
+[node name="Light3" type="ColorRect" parent="HUD/Root/TreePanel"]
+layout_mode = 0
+offset_left = 28.0
 offset_top = 84.0
-offset_right = 63.0
+offset_right = 64.0
 offset_bottom = 114.0
 color = Color(0.25, 0.22, 0.08, 1)
 
-[node name="LightGreen" type="ColorRect" parent="HUD/TreePanel"]
-offset_left = 27.0
+[node name="LightGreen" type="ColorRect" parent="HUD/Root/TreePanel"]
+layout_mode = 0
+offset_left = 28.0
 offset_top = 120.0
-offset_right = 63.0
-offset_bottom = 148.0
+offset_right = 64.0
+offset_bottom = 150.0
 color = Color(0.08, 0.25, 0.12, 1)
 
-[node name="StatusLabel" type="Label" parent="HUD"]
-offset_left = 260.0
-offset_top = 225.0
-offset_right = 1020.0
-offset_bottom = 350.0
-theme_override_font_sizes/font_size = 28
+[node name="StatusLabel" type="Label" parent="HUD/Root"]
+layout_mode = 1
+anchors_preset = 8
+anchor_left = 0.5
+anchor_top = 0.5
+anchor_right = 0.5
+anchor_bottom = 0.5
+offset_left = -390.0
+offset_top = -135.0
+offset_right = 390.0
+offset_bottom = -5.0
+grow_horizontal = 2
+grow_vertical = 2
+theme_override_colors/font_outline_color = Color(0, 0, 0, 0.85)
+theme_override_constants/outline_size = 6
+theme_override_font_sizes/font_size = 26
 horizontal_alignment = 1
+vertical_alignment = 1
 
-[node name="GaugesBg" type="ColorRect" parent="HUD"]
-offset_left = 340.0
-offset_top = 568.0
-offset_right = 920.0
-offset_bottom = 706.0
-color = Color(0.06, 0.08, 0.12, 0.84)
-
-[node name="TachLabel" type="Label" parent="HUD/GaugesBg"]
-offset_left = 14.0
+[node name="FinishActions" type="HBoxContainer" parent="HUD/Root"]
+layout_mode = 1
+anchors_preset = 8
+anchor_left = 0.5
+anchor_top = 0.5
+anchor_right = 0.5
+anchor_bottom = 0.5
+offset_left = -245.0
 offset_top = 6.0
-offset_right = 280.0
-offset_bottom = 32.0
-theme_override_font_sizes/font_size = 18
+offset_right = 245.0
+offset_bottom = 74.0
+grow_horizontal = 2
+grow_vertical = 2
+theme_override_constants/separation = 20
+
+[node name="RestartBtn" type="Button" parent="HUD/Root/FinishActions"]
+layout_mode = 2
+size_flags_horizontal = 3
+theme_override_font_sizes/font_size = 22
+text = "ЩЕ РАЗ"
+
+[node name="GarageBtn" type="Button" parent="HUD/Root/FinishActions"]
+layout_mode = 2
+size_flags_horizontal = 3
+theme_override_font_sizes/font_size = 22
+text = "В ГАРАЖ"
+
+[node name="GaugesBg" type="PanelContainer" parent="HUD/Root"]
+layout_mode = 1
+anchors_preset = 7
+anchor_left = 0.5
+anchor_top = 1.0
+anchor_right = 0.5
+anchor_bottom = 1.0
+offset_left = -275.0
+offset_top = -148.0
+offset_right = 275.0
+offset_bottom = -12.0
+grow_horizontal = 2
+grow_vertical = 0
+
+[node name="GaugesVBox" type="VBoxContainer" parent="HUD/Root/GaugesBg"]
+layout_mode = 2
+theme_override_constants/separation = 5
+
+[node name="TopLabels" type="HBoxContainer" parent="HUD/Root/GaugesBg/GaugesVBox"]
+layout_mode = 2
+
+[node name="TachLabel" type="Label" parent="HUD/Root/GaugesBg/GaugesVBox/TopLabels"]
+layout_mode = 2
+size_flags_horizontal = 3
+theme_override_font_sizes/font_size = 17
 text = "RPM: 1000"
 
-[node name="BoostLabel" type="Label" parent="HUD/GaugesBg"]
-offset_left = 300.0
-offset_top = 6.0
-offset_right = 566.0
-offset_bottom = 32.0
-theme_override_font_sizes/font_size = 18
-text = "BOOST: 0.0 Bar"
+[node name="BoostLabel" type="Label" parent="HUD/Root/GaugesBg/GaugesVBox/TopLabels"]
+layout_mode = 2
+size_flags_horizontal = 3
+theme_override_colors/font_color = Color(0.45, 0.88, 1, 1)
+theme_override_font_sizes/font_size = 17
+text = "BOOST: 0.00 Bar"
 horizontal_alignment = 2
 
-[node name="TachBar" type="ProgressBar" parent="HUD/GaugesBg"]
-offset_left = 14.0
-offset_top = 34.0
-offset_right = 566.0
-offset_bottom = 68.0
+[node name="TachBar" type="ProgressBar" parent="HUD/Root/GaugesBg/GaugesVBox"]
+layout_mode = 2
+custom_minimum_size = Vector2(0, 28)
 min_value = 1000.0
 max_value = 8000.0
 value = 1000.0
 show_percentage = false
 
-[node name="BoostBar" type="ProgressBar" parent="HUD/GaugesBg"]
-offset_left = 14.0
-offset_top = 78.0
-offset_right = 280.0
-offset_bottom = 100.0
+[node name="SubBars" type="HBoxContainer" parent="HUD/Root/GaugesBg/GaugesVBox"]
+layout_mode = 2
+theme_override_constants/separation = 12
+
+[node name="BoostBar" type="ProgressBar" parent="HUD/Root/GaugesBg/GaugesVBox/SubBars"]
+layout_mode = 2
+size_flags_horizontal = 3
+custom_minimum_size = Vector2(0, 18)
 max_value = 3.5
 show_percentage = false
 
-[node name="NosBar" type="ProgressBar" parent="HUD/GaugesBg"]
-offset_left = 300.0
-offset_top = 78.0
-offset_right = 566.0
-offset_bottom = 100.0
+[node name="NosBar" type="ProgressBar" parent="HUD/Root/GaugesBg/GaugesVBox/SubBars"]
+layout_mode = 2
+size_flags_horizontal = 3
+custom_minimum_size = Vector2(0, 18)
 max_value = 100.0
 value = 100.0
 show_percentage = false
 
-[node name="HeatLabel" type="Label" parent="HUD/GaugesBg"]
-offset_left = 14.0
-offset_top = 106.0
-offset_right = 566.0
-offset_bottom = 132.0
-theme_override_font_sizes/font_size = 16
-text = "Зачіп: OK | NOS: 100%"
+[node name="HeatLabel" type="Label" parent="HUD/Root/GaugesBg/GaugesVBox"]
+layout_mode = 2
+theme_override_colors/font_color = Color(0.84, 0.90, 0.98, 1)
+theme_override_font_sizes/font_size = 15
+text = "Зачіп: OK  |  NOS: 100%"
+horizontal_alignment = 1
 
-[node name="ClutchBtn" type="Button" parent="HUD"]
-offset_left = 20.0
-offset_top = 560.0
-offset_right = 175.0
-offset_bottom = 700.0
+[node name="ClutchBtn" type="Button" parent="HUD/Root"]
+layout_mode = 1
+anchors_preset = 2
+anchor_top = 1.0
+anchor_bottom = 1.0
+offset_left = 16.0
+offset_top = -156.0
+offset_right = 170.0
+offset_bottom = -14.0
+grow_vertical = 0
 theme_override_font_sizes/font_size = 20
 text = "ЗЧЕПЛ."
 
-[node name="ShiftUpBtn" type="Button" parent="HUD"]
-offset_left = 185.0
-offset_top = 500.0
-offset_right = 325.0
-offset_bottom = 620.0
-theme_override_font_sizes/font_size = 26
+[node name="ShiftUpBtn" type="Button" parent="HUD/Root"]
+layout_mode = 1
+anchors_preset = 2
+anchor_top = 1.0
+anchor_bottom = 1.0
+offset_left = 180.0
+offset_top = -222.0
+offset_right = 324.0
+offset_bottom = -96.0
+grow_vertical = 0
+theme_override_font_sizes/font_size = 25
 text = "ПЕР +"
 
-[node name="ShiftDownBtn" type="Button" parent="HUD"]
-offset_left = 185.0
-offset_top = 630.0
-offset_right = 325.0
-offset_bottom = 700.0
-theme_override_font_sizes/font_size = 22
+[node name="ShiftDownBtn" type="Button" parent="HUD/Root"]
+layout_mode = 1
+anchors_preset = 2
+anchor_top = 1.0
+anchor_bottom = 1.0
+offset_left = 180.0
+offset_top = -86.0
+offset_right = 324.0
+offset_bottom = -14.0
+grow_vertical = 0
+theme_override_font_sizes/font_size = 20
 text = "ПЕР -"
 
-[node name="NosBtn" type="Button" parent="HUD"]
-offset_left = 940.0
-offset_top = 500.0
-offset_right = 1085.0
-offset_bottom = 700.0
+[node name="NosBtn" type="Button" parent="HUD/Root"]
+layout_mode = 1
+anchors_preset = 3
+anchor_left = 1.0
+anchor_top = 1.0
+anchor_right = 1.0
+anchor_bottom = 1.0
+offset_left = -336.0
+offset_top = -212.0
+offset_right = -190.0
+offset_bottom = -14.0
+grow_horizontal = 0
+grow_vertical = 0
 theme_override_font_sizes/font_size = 26
 text = "NOS"
 
-[node name="GasBtn" type="Button" parent="HUD"]
-offset_left = 1098.0
-offset_top = 500.0
-offset_right = 1262.0
-offset_bottom = 700.0
+[node name="GasBtn" type="Button" parent="HUD/Root"]
+layout_mode = 1
+anchors_preset = 3
+anchor_left = 1.0
+anchor_top = 1.0
+anchor_right = 1.0
+anchor_bottom = 1.0
+offset_left = -178.0
+offset_top = -212.0
+offset_right = -16.0
+offset_bottom = -14.0
+grow_horizontal = 0
+grow_vertical = 0
 theme_override_font_sizes/font_size = 30
 text = "ГАЗ"
 
-[node name="CamModeBtn" type="Button" parent="HUD"]
-offset_left = 930.0
-offset_top = 16.0
-offset_right = 1086.0
-offset_bottom = 66.0
-theme_override_font_sizes/font_size = 17
+[node name="TopRightBar" type="HBoxContainer" parent="HUD/Root"]
+layout_mode = 1
+anchors_preset = 1
+anchor_left = 1.0
+anchor_right = 1.0
+offset_left = -346.0
+offset_top = 14.0
+offset_right = -14.0
+offset_bottom = 62.0
+grow_horizontal = 0
+theme_override_constants/separation = 10
+
+[node name="CamModeBtn" type="Button" parent="HUD/Root/TopRightBar"]
+layout_mode = 2
+size_flags_horizontal = 3
+theme_override_font_sizes/font_size = 16
 text = "КАМ: ЗБОКУ"
 
-[node name="TopGarageBtn" type="Button" parent="HUD"]
-offset_left = 1096.0
-offset_top = 16.0
-offset_right = 1264.0
-offset_bottom = 66.0
-theme_override_font_sizes/font_size = 20
+[node name="TopGarageBtn" type="Button" parent="HUD/Root/TopRightBar"]
+layout_mode = 2
+size_flags_horizontal = 3
+theme_override_font_sizes/font_size = 18
 text = "< ГАРАЖ"
-
-[node name="RestartBtn" type="Button" parent="HUD"]
-offset_left = 390.0
-offset_top = 365.0
-offset_right = 625.0
-offset_bottom = 445.0
-theme_override_font_sizes/font_size = 24
-text = "ЩЕ РАЗ"
-
-[node name="GarageBtn" type="Button" parent="HUD"]
-offset_left = 655.0
-offset_top = 365.0
-offset_right = 890.0
-offset_bottom = 445.0
-theme_override_font_sizes/font_size = 24
-text = "В ГАРАЖ"
