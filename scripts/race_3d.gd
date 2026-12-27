@@ -309,10 +309,13 @@ func _update_lights(delta: float) -> void:
 
 func _handle_staging(delta: float) -> void:
 	var redline: float = float(specs["redline"])
+	var max_b: float = float(specs["boost_max"])
+	var btype: String = str(specs.get("boost_type", "na"))
 	if gas_held:
 		p_rpm = minf(redline - 150.0, p_rpm + 9500.0 * delta)
-		if clutch_held and float(specs["boost_max"]) > 0.0:
-			p_boost = minf(float(specs["boost_max"]) * 0.75, p_boost + float(specs["spool_rate"]) * 0.8 * delta)
+		if clutch_held and max_b > 0.0:
+			var launch_cap: float = max_b * (0.92 if btype == "supercharger" else 0.75)
+			p_boost = minf(launch_cap, p_boost + float(specs["spool_rate"]) * 0.85 * delta)
 	else:
 		p_rpm = maxf(1000.0, p_rpm - 7000.0 * delta)
 		p_boost = maxf(0.0, p_boost - 2.5 * delta)
@@ -352,9 +355,14 @@ func _step_player(delta: float) -> void:
 		player_car.set_nos_flames(false)
 
 	var max_b: float = float(specs["boost_max"])
+	var btype: String = str(specs.get("boost_type", "na"))
 	if gas_held and max_b > 0.0:
-		var spool_spd: float = float(specs["spool_rate"]) * (0.4 + 0.6 * (p_rpm / redline))
-		p_boost = minf(max_b, p_boost + spool_spd * delta)
+		if btype == "supercharger":
+			var belt_target: float = max_b * clampf(0.35 + 0.65 * (p_rpm / redline), 0.35, 1.0)
+			p_boost = lerpf(p_boost, belt_target, clampf(delta * float(specs["spool_rate"]) * 2.2, 0.0, 1.0))
+		else:
+			var spool_spd: float = float(specs["spool_rate"]) * (0.4 + 0.6 * (p_rpm / redline))
+			p_boost = minf(max_b, p_boost + spool_spd * delta)
 	else:
 		p_boost = maxf(0.0, p_boost - 3.2 * delta)
 

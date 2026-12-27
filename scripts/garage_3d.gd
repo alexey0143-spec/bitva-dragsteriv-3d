@@ -21,7 +21,7 @@ const GameData = preload("res://scripts/game_data.gd")
 @onready var tab_tuning: Button = $UI/RightPanel/TabsBar/TabTuning
 @onready var tab_cars: Button = $UI/RightPanel/TabsBar/TabCars
 @onready var tab_tourneys: Button = $UI/RightPanel/TabsBar/TabTourneys
-@onready var sub_bar: HBoxContainer = $UI/RightPanel/SubBar
+@onready var sub_bar: GridContainer = $UI/RightPanel/SubBar
 @onready var content_vbox: VBoxContainer = $UI/RightPanel/Scroll/ContentVBox
 
 var orbit_yaw: float = 0.65
@@ -33,8 +33,9 @@ var drag_touch_idx: int = -1
 var auto_rotate: bool = true
 
 var active_tab: String = "parts"
-var active_part_cat: String = "engine"
+var active_part_cat: String = "pistons"
 var xray_enabled: bool = false
+var active_boost_filter: String = "all"
 
 func _ready() -> void:
 	xray_btn.pressed.connect(_on_toggle_xray)
@@ -52,10 +53,10 @@ func _ready() -> void:
 	_refresh_all(true)
 
 func _on_zoom_in() -> void:
-	orbit_dist = clampf(orbit_dist - 0.8, 1.8, 9.5)
+	orbit_dist = clampf(orbit_dist - 0.7, 1.35, 9.5)
 
 func _on_zoom_out() -> void:
-	orbit_dist = clampf(orbit_dist + 0.8, 1.8, 9.5)
+	orbit_dist = clampf(orbit_dist + 0.7, 1.35, 9.5)
 
 func _on_start_race() -> void:
 	get_tree().change_scene_to_file("res://scenes/race_3d.tscn")
@@ -65,12 +66,25 @@ func _build_category_buttons() -> void:
 		sub_bar.remove_child(c)
 		c.queue_free()
 	var short_names: Dictionary = {
-		"engine": "Двиг.", "turbo": "Турбо", "nos": "NOS",
-		"gearbox": "КПП", "tires": "Гума", "chassis": "Шасі"
+		"pistons": "Поршні",
+		"valves": "Клапани",
+		"block": "Блок",
+		"turbo": "Наддув",
+		"nos": "NOS",
+		"gearbox": "КПП",
+		"tires": "Гума",
+		"chassis": "Шасі"
 	}
 	for cat: String in GameData.PART_CATEGORIES:
 		var btn: Button = Button.new()
-		btn.text = str(short_names[cat])
+		btn.custom_minimum_size = Vector2(0.0, 34.0)
+		btn.add_theme_font_size_override("font_size", 15)
+		var label_txt: String = str(short_names.get(cat, cat))
+		if cat == active_part_cat:
+			btn.text = "> " + label_txt
+			btn.modulate = Color(0.55, 1.0, 0.72)
+		else:
+			btn.text = label_txt
 		btn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		btn.pressed.connect(_select_part_category.bind(cat))
 		sub_bar.add_child(btn)
@@ -104,9 +118,9 @@ func _input(event: InputEvent) -> void:
 			elif not mb.pressed:
 				dragging = false
 		elif mb.button_index == MOUSE_BUTTON_WHEEL_UP:
-			orbit_dist = clampf(orbit_dist - 0.5, 1.8, 9.5)
+			orbit_dist = clampf(orbit_dist - 0.45, 1.35, 9.5)
 		elif mb.button_index == MOUSE_BUTTON_WHEEL_DOWN:
-			orbit_dist = clampf(orbit_dist + 0.5, 1.8, 9.5)
+			orbit_dist = clampf(orbit_dist + 0.45, 1.35, 9.5)
 	elif event is InputEventMouseMotion and dragging and drag_touch_idx == -1:
 		var mm: InputEventMouseMotion = event as InputEventMouseMotion
 		orbit_yaw -= mm.relative.x * 0.0075
@@ -133,6 +147,7 @@ func _select_part_category(cat: String) -> void:
 	active_part_cat = cat
 	xray_enabled = true
 	auto_rotate = false
+	_build_category_buttons()
 	car_anchor.set_xray_mode(true, cat)
 	_focus_on_category(cat)
 	_refresh_all(false)
@@ -150,19 +165,34 @@ func _on_toggle_xray() -> void:
 
 func _focus_on_category(cat: String) -> void:
 	var focus_pt: Vector3 = car_anchor.get_focus_world_pos(cat)
-	target_pivot_pos = focus_pt + Vector3(0.25, 0.0, 0.0)
-	orbit_dist = 2.65 if cat != "chassis" else 3.4
+	target_pivot_pos = focus_pt + Vector3(0.22, 0.0, 0.0)
 	match cat:
-		"engine", "turbo":
-			orbit_yaw = 0.72
-			orbit_pitch = -0.35
+		"pistons":
+			orbit_dist = 1.85
+			orbit_yaw = 1.08
+			orbit_pitch = -0.26
+		"valves":
+			orbit_dist = 1.75
+			orbit_yaw = 0.85
+			orbit_pitch = -0.52
+		"block":
+			orbit_dist = 2.15
+			orbit_yaw = 0.92
+			orbit_pitch = -0.30
+		"turbo":
+			orbit_dist = 2.45
+			orbit_yaw = 0.68
+			orbit_pitch = -0.34
 		"nos", "chassis":
+			orbit_dist = 3.25 if cat == "chassis" else 2.65
 			orbit_yaw = 2.45
 			orbit_pitch = -0.30
 		"gearbox":
+			orbit_dist = 2.45
 			orbit_yaw = 1.45
 			orbit_pitch = -0.22
 		"tires":
+			orbit_dist = 2.55
 			orbit_yaw = 1.65
 			orbit_pitch = -0.15
 
@@ -193,8 +223,16 @@ func _refresh_all(rebuild_3d: bool) -> void:
 	var nos_hp: float = float(specs["nos_hp"])
 	var best_s: String = ("%.2f с" % best_t) if best_t > 0.0 else "--"
 	var nos_s: String = ("+%.0f к.с." % nos_hp) if nos_hp > 0.0 else "немає"
-	stats_lbl.text = "Потужність: %.0f к.с. (NOS: %s)\nВага: %.0f кг | Зачіп: %.2fx\nНаддув: %.1f Bar | КПП: %d-ст.\nРекорд 400м: %s" % [
-		float(specs["hp"]), nos_s, float(specs["weight"]), float(specs["grip"]), float(specs["boost_max"]), int(specs["gears"]), best_s
+	stats_lbl.text = "Потужність: %.0f к.с. (NOS: %s)\nВага: %.0f кг | Зачіп: %.2fx | Відсічка: %.0f RPM\nНаддув: %.1f / %.1f Bar | КПП: %d-ст.\nРекорд 400м: %s" % [
+		float(specs["hp"]),
+		nos_s,
+		float(specs["weight"]),
+		float(specs["grip"]),
+		float(specs["redline"]),
+		float(specs["boost_max"]),
+		float(specs["max_safe_boost"]),
+		int(specs["gears"]),
+		best_s
 	]
 
 	var warns: Array = specs["warnings"] as Array
@@ -213,7 +251,13 @@ func _refresh_all(rebuild_3d: bool) -> void:
 
 func _on_buy_part(cat: String, pid: String) -> void:
 	GameManager.buy_or_equip_part(cat, pid)
+	if xray_enabled and cat == "turbo":
+		_focus_on_category("turbo")
 	_refresh_all(true)
+
+func _on_set_boost_filter(flt: String) -> void:
+	active_boost_filter = flt
+	_refresh_all(false)
 
 func _on_select_paint(idx: int) -> void:
 	GameManager.set_paint_index(idx)
@@ -248,24 +292,64 @@ func _on_select_tourney(tid: String) -> void:
 	GameManager.save_game()
 	_refresh_all(false)
 
+func _matches_boost_filter(p: Dictionary) -> bool:
+	if active_boost_filter == "all":
+		return true
+	var btype: String = str(p.get("boost_type", "na"))
+	if btype == "na":
+		return true
+	if active_boost_filter == "turbo":
+		return btype == "turbo"
+	if active_boost_filter == "twin":
+		return btype == "twin_turbo"
+	if active_boost_filter == "sc":
+		return btype == "supercharger"
+	return true
+
 func _rebuild_right_list(specs: Dictionary) -> void:
 	for c: Node in content_vbox.get_children():
 		content_vbox.remove_child(c)
 		c.queue_free()
 
 	if active_tab == "parts":
+		if active_part_cat == "turbo":
+			var fbar: HBoxContainer = HBoxContainer.new()
+			fbar.add_theme_constant_override("separation", 4)
+			var filters: Array[Dictionary] = [
+				{"id": "all", "label": "Усі"},
+				{"id": "turbo", "label": "Турбіни (3)"},
+				{"id": "twin", "label": "Бі-Турбо"},
+				{"id": "sc", "label": "Нагнітачі (3)"}
+			]
+			for f_info: Dictionary in filters:
+				var fid: String = str(f_info["id"])
+				var fbtn: Button = Button.new()
+				fbtn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+				fbtn.custom_minimum_size = Vector2(0.0, 32.0)
+				fbtn.add_theme_font_size_override("font_size", 13)
+				fbtn.text = ("* " if active_boost_filter == fid else "") + str(f_info["label"])
+				fbtn.pressed.connect(_on_set_boost_filter.bind(fid))
+				fbar.add_child(fbtn)
+			content_vbox.add_child(fbar)
+
 		var installed_id: String = str(GameManager.get_installed_part(active_part_cat)["id"])
 		var part_list: Array = GameData.PARTS[active_part_cat] as Array
 		for p_var: Variant in part_list:
 			var p: Dictionary = p_var as Dictionary
+			if active_part_cat == "turbo" and not _matches_boost_filter(p):
+				continue
 			var pid: String = str(p["id"])
 			var owned: bool = GameManager.is_part_owned(pid)
 			var equipped: bool = (pid == installed_id)
 			var btn: Button = Button.new()
-			btn.custom_minimum_size = Vector2(0.0, 62.0)
-			btn.add_theme_font_size_override("font_size", 17)
+			btn.custom_minimum_size = Vector2(0.0, 74.0)
+			btn.add_theme_font_size_override("font_size", 15)
 			var st: String = "[ВСТАНОВЛЕНО]" if equipped else ("[У ГАРАЖІ — ПОСТАВИТИ]" if owned else "КУПИТИ: $%d" % int(p["price"]))
-			btn.text = "%s\n%s" % [str(p["name"]), st]
+			var desc: String = str(p.get("desc", ""))
+			if desc.is_empty():
+				btn.text = "%s\n%s" % [str(p["name"]), st]
+			else:
+				btn.text = "%s\n%s | %s" % [str(p["name"]), desc, st]
 			btn.disabled = equipped or (not owned and GameManager.money < int(p["price"]))
 			btn.pressed.connect(_on_buy_part.bind(active_part_cat, pid))
 			content_vbox.add_child(btn)
