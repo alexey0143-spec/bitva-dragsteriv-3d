@@ -4,6 +4,8 @@
 *.translation
 *.uid
 build/
+debug.keystore
+*.keystore
 
 # Python & temp
 __pycache__/
