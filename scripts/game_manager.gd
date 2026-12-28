@@ -7,6 +7,10 @@ var money: int = 2500
 var current_car_id: String = "vaz_2107"
 var owned_cars: Array = ["vaz_2107"]
 var selected_tournament_id: String = "free"
+var selected_distance_m: float = 500.0
+var active_tournament_id: String = ""
+var tournament_round: int = 1
+var tournament_fee_paid: bool = false
 var car_configs: Dictionary = {}
 
 func _ready() -> void:
@@ -260,8 +264,34 @@ func compile_specs() -> Dictionary:
 		"final_drive": float(tuning.get("final_drive", 3.70)),
 		"tire_psi": psi,
 		"warnings": warnings,
-		"best_time": float(cfg.get("best_time", 0.0))
+		"best_time": get_best_time_for_distance(selected_distance_m)
 	}
+
+func set_selected_distance(dist_m: float) -> void:
+	selected_distance_m = dist_m
+	save_game()
+
+func get_best_time_for_distance(dist_m: float) -> float:
+	var cfg: Dictionary = get_current_config()
+	var key: String = "best_%d" % int(round(dist_m))
+	if cfg.get("best_times") is Dictionary:
+		var bt: Dictionary = cfg["best_times"] as Dictionary
+		return float(bt.get(key, 0.0))
+	if is_equal_approx(dist_m, 400.0) or is_equal_approx(dist_m, 500.0):
+		return float(cfg.get("best_time", 0.0))
+	return 0.0
+
+func record_best_time(t: float) -> void:
+	var cfg: Dictionary = get_current_config()
+	if not (cfg.get("best_times") is Dictionary):
+		cfg["best_times"] = {}
+	var bt: Dictionary = cfg["best_times"] as Dictionary
+	var key: String = "best_%d" % int(round(selected_distance_m))
+	var prev: float = float(bt.get(key, 0.0))
+	if prev == 0.0 or t < prev:
+		bt[key] = t
+		cfg["best_time"] = t
+		save_game()
 
 func get_selected_tournament() -> Dictionary:
 	for t: Variant in GameData.TOURNAMENTS:
@@ -272,22 +302,63 @@ func get_selected_tournament() -> Dictionary:
 	selected_tournament_id = "free"
 	return GameData.TOURNAMENTS[0] as Dictionary
 
+func start_selected_tournament() -> bool:
+	var td: Dictionary = get_selected_tournament()
+	var tid: String = str(td["id"])
+	var fee: int = int(td.get("entry_fee", 0))
+	if tid == "free" or fee <= 0:
+		active_tournament_id = "free"
+		tournament_round = 1
+		tournament_fee_paid = false
+		save_game()
+		return true
+	# Якщо цей турнір вже оплачений і триває — не списуємо внесок повторно
+	if tournament_fee_paid and active_tournament_id == tid and tournament_round >= 1:
+		return true
+	if money < fee:
+		return false
+	money -= fee
+	active_tournament_id = tid
+	tournament_round = 1
+	tournament_fee_paid = true
+	save_game()
+	return true
+
+func advance_tournament_round() -> void:
+	tournament_round += 1
+	save_game()
+
+func complete_tournament_victory() -> int:
+	var td: Dictionary = get_selected_tournament()
+	var prize: int = int(td.get("prize", 0))
+	if prize > 0:
+		money += prize
+	active_tournament_id = ""
+	tournament_round = 1
+	tournament_fee_paid = false
+	save_game()
+	return prize
+
+func forfeit_or_lose_tournament() -> void:
+	# Внесок згорає, виплата за поразку або достроковий вихід суворо $0
+	active_tournament_id = ""
+	tournament_round = 1
+	tournament_fee_paid = false
+	save_game()
+
 func add_money(amount: int) -> void:
 	money += amount
 	save_game()
-
-func record_best_time(t: float) -> void:
-	var cfg: Dictionary = get_current_config()
-	var prev: float = float(cfg.get("best_time", 0.0))
-	if prev == 0.0 or t < prev:
-		cfg["best_time"] = t
-		save_game()
 
 func reset_all() -> void:
 	money = 2500
 	current_car_id = "vaz_2107"
 	owned_cars = ["vaz_2107"]
 	selected_tournament_id = "free"
+	selected_distance_m = 500.0
+	active_tournament_id = ""
+	tournament_round = 1
+	tournament_fee_paid = false
 	car_configs.clear()
 	_ensure_car_config("vaz_2107")
 	save_game()
@@ -298,6 +369,10 @@ func save_game() -> void:
 		"current_car_id": current_car_id,
 		"owned_cars": owned_cars,
 		"selected_tournament_id": selected_tournament_id,
+		"selected_distance_m": selected_distance_m,
+		"active_tournament_id": active_tournament_id,
+		"tournament_round": tournament_round,
+		"tournament_fee_paid": tournament_fee_paid,
 		"car_configs": car_configs
 	}
 	var f: FileAccess = FileAccess.open(SAVE_PATH, FileAccess.WRITE)
@@ -318,6 +393,11 @@ func load_game() -> void:
 		if pdict.get("owned_cars") is Array:
 			owned_cars = pdict["owned_cars"] as Array
 		selected_tournament_id = str(pdict.get("selected_tournament_id", "free"))
+		selected_distance_m = float(pdict.get("selected_distance_m", 500.0))
+		# Скидаємо незавершений турнір при перезапуску гри або відновлюємо коректно
+		active_tournament_id = str(pdict.get("active_tournament_id", ""))
+		tournament_round = clampi(int(pdict.get("tournament_round", 1)), 1, 99)
+		tournament_fee_paid = bool(pdict.get("tournament_fee_paid", false))
 		if pdict.get("car_configs") is Dictionary:
 			car_configs = pdict["car_configs"] as Dictionary
 		for cid_key: Variant in car_configs.keys():

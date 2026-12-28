@@ -312,16 +312,33 @@ const PAINT_PRESETS: Array = [
 	{"name": "Чорний", "color": Color(0.06, 0.06, 0.07)}
 ]
 
-const TOURNAMENTS: Array = [
-	{"id": "free", "name": "Вільний заїзд (Тренування)", "min_hp": 0, "max_hp": 99999, "bot_hp_mult": 0.93, "win_prize": 650, "lose_prize": 220},
-	{"id": "street_250", "name": "Клас Street (до 250 к.с.)", "min_hp": 0, "max_hp": 250, "bot_hp_mult": 0.96, "win_prize": 1800, "lose_prize": 450},
-	{"id": "sport_450", "name": "Клас Sport (200 – 450 к.с.)", "min_hp": 200, "max_hp": 450, "bot_hp_mult": 0.98, "win_prize": 4200, "lose_prize": 950},
-	{"id": "super_650", "name": "Клас Super (400 – 650 к.с.)", "min_hp": 400, "max_hp": 650, "bot_hp_mult": 1.00, "win_prize": 8500, "lose_prize": 1900},
-	{"id": "pro_street_800", "name": "Клас Pro Street (600 – 800 к.с.)", "min_hp": 600, "max_hp": 800, "bot_hp_mult": 1.01, "win_prize": 15000, "lose_prize": 3200},
-	{"id": "outlaw_1000", "name": "Клас Outlaw (800 – 1000 к.с.)", "min_hp": 800, "max_hp": 1000, "bot_hp_mult": 1.02, "win_prize": 24000, "lose_prize": 5000},
-	{"id": "promod_2000", "name": "Клас Pro Mod (1000 – 2000 к.с.)", "min_hp": 1000, "max_hp": 2000, "bot_hp_mult": 1.03, "win_prize": 42000, "lose_prize": 8500},
-	{"id": "top_fuel_unlim", "name": "Клас Top Fuel (від 1800 к.с.)", "min_hp": 1800, "max_hp": 99999, "bot_hp_mult": 1.04, "win_prize": 75000, "lose_prize": 15000}
+const RACE_DISTANCES: Array = [
+	{"meters": 100.0, "label": "100 м"},
+	{"meters": 500.0, "label": "500 м"},
+	{"meters": 1000.0, "label": "1 км"},
+	{"meters": 2000.0, "label": "2 км"}
 ]
+
+const TOURNAMENTS: Array = [
+	{"id": "free", "name": "Вільний заїзд (Тренування)", "min_hp": 0, "max_hp": 99999, "entry_fee": 0, "rounds": 1, "prize": 0, "bot_hp_mult": 0.94},
+	{"id": "street_250", "name": "Клас Street (до 250 к.с.)", "min_hp": 0, "max_hp": 250, "entry_fee": 450, "rounds": 3, "prize": 2000, "bot_hp_mult": 0.96},
+	{"id": "sport_450", "name": "Клас Sport (200 – 450 к.с.)", "min_hp": 200, "max_hp": 450, "entry_fee": 1050, "rounds": 3, "prize": 4800, "bot_hp_mult": 0.98},
+	{"id": "super_650", "name": "Клас Super (400 – 650 к.с.)", "min_hp": 400, "max_hp": 650, "entry_fee": 2200, "rounds": 3, "prize": 9800, "bot_hp_mult": 1.00},
+	{"id": "pro_street_800", "name": "Клас Pro Street (600 – 800 к.с.)", "min_hp": 600, "max_hp": 800, "entry_fee": 3800, "rounds": 3, "prize": 17000, "bot_hp_mult": 1.01},
+	{"id": "outlaw_1000", "name": "Клас Outlaw (800 – 1000 к.с.)", "min_hp": 800, "max_hp": 1000, "entry_fee": 6200, "rounds": 4, "prize": 28000, "bot_hp_mult": 1.02},
+	{"id": "promod_2000", "name": "Клас Pro Mod (1000 – 2000 к.с.)", "min_hp": 1000, "max_hp": 2000, "entry_fee": 11000, "rounds": 4, "prize": 50000, "bot_hp_mult": 1.03},
+	{"id": "top_fuel_unlim", "name": "Клас Top Fuel (від 1800 к.с.)", "min_hp": 1800, "max_hp": 99999, "entry_fee": 20000, "rounds": 4, "prize": 90000, "bot_hp_mult": 1.04}
+]
+
+static func format_distance_label(dist_m: float) -> String:
+	for d_var: Variant in RACE_DISTANCES:
+		if d_var is Dictionary:
+			var dd: Dictionary = d_var as Dictionary
+			if is_equal_approx(float(dd["meters"]), dist_m):
+				return str(dd["label"])
+	if dist_m >= 1000.0:
+		return "%.0f км" % (dist_m / 1000.0)
+	return "%.0f м" % dist_m
 
 static func get_car_by_id(car_id: String) -> Dictionary:
 	for c: Variant in CARS:
