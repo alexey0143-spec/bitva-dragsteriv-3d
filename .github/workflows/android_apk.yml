@@ -52,9 +52,10 @@ jobs:
 
       - name: Generate debug.keystore & configure Godot Android settings
         run: |
-          mkdir -p ~/.android ~/.config/godot build
+          mkdir -p ~/.config/godot build
+          rm -f ./debug.keystore
           keytool -genkeypair -v \
-            -keystore ~/.android/debug.keystore \
+            -keystore ./debug.keystore \
             -storepass android \
             -alias androiddebugkey \
             -keypass android \
@@ -65,8 +66,8 @@ jobs:
 
           SDK_PATH="${ANDROID_HOME:-${ANDROID_SDK_ROOT:-/usr/local/lib/android/sdk}}"
           for CFG in ~/.config/godot/editor_settings-${GODOT_VERSION}.tres ~/.config/godot/editor_settings-4.tres; do
-            printf '[gd_resource type="EditorSettings" format=3]\n\n[resource]\nexport/android/android_sdk_path = "%s"\nexport/android/java_sdk_path = "%s"\nexport/android/debug_keystore = "%s/.android/debug.keystore"\nexport/android/debug_keystore_user = "androiddebugkey"\nexport/android/debug_keystore_pass = "android"\n' \
-              "${SDK_PATH}" "${JAVA_HOME}" "${HOME}" > "$CFG"
+            printf '[gd_resource type="EditorSettings" format=3]\n\n[resource]\nexport/android/android_sdk_path = "%s"\nexport/android/java_sdk_path = "%s"\nexport/android/debug_keystore = "%s/debug.keystore"\nexport/android/debug_keystore_user = "androiddebugkey"\nexport/android/debug_keystore_pass = "android"\n' \
+              "${SDK_PATH}" "${JAVA_HOME}" "${GITHUB_WORKSPACE}" > "$CFG"
           done
 
       - name: Import project resources (headless)
