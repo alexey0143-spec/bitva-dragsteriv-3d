@@ -110,8 +110,7 @@ func _ready() -> void:
 	gas_btn.button_up.connect(_set_gas.bind(false))
 	clutch_btn.button_down.connect(_set_clutch.bind(true))
 	clutch_btn.button_up.connect(_set_clutch.bind(false))
-	nos_btn.button_down.connect(_set_nos.bind(true))
-	nos_btn.button_up.connect(_set_nos.bind(false))
+	nos_btn.pressed.connect(_on_toggle_nos)
 
 	shift_up_btn.pressed.connect(_on_shift_up)
 	shift_down_btn.pressed.connect(_on_shift_down)
@@ -121,6 +120,7 @@ func _ready() -> void:
 	top_garage_btn.pressed.connect(_on_go_garage)
 
 	finish_actions.visible = false
+	_update_nos_btn_visual()
 	status_lbl.text = "ТРИМАЙ ЗЧЕПЛЕННЯ + ГАЗ (2-STEP LAUNCH)!"
 
 func _apply_hud_theme() -> void:
@@ -153,8 +153,26 @@ func _set_clutch(v: bool) -> void:
 	if v:
 		p_clutch_engage = 0.0
 
-func _set_nos(v: bool) -> void:
-	nos_held = v
+func _on_toggle_nos() -> void:
+	if p_nos_left <= 0.0:
+		nos_held = false
+	else:
+		nos_held = not nos_held
+	_update_nos_btn_visual()
+
+func _update_nos_btn_visual() -> void:
+	if p_nos_left <= 0.0:
+		nos_btn.disabled = true
+		nos_btn.text = "NOS\nВИМК"
+		UITheme.style_button(nos_btn, Color(0.10, 0.12, 0.16, 0.82), Color(0.28, 0.32, 0.38, 0.55), 14)
+	elif nos_held:
+		nos_btn.disabled = false
+		nos_btn.text = "NOS\nУВІМК!"
+		UITheme.style_cta_button(nos_btn, Color(0.08, 0.54, 0.96, 0.98), 14)
+	else:
+		nos_btn.disabled = false
+		nos_btn.text = "NOS\nВИМК"
+		UITheme.style_accent_button(nos_btn, Color(0.16, 0.68, 1.0, 1.0), 14)
 
 func _on_restart() -> void:
 	get_tree().reload_current_scene()
@@ -524,6 +542,9 @@ func _substep_player(dt: float) -> void:
 	if nos_held and throttle > 0.5 and p_nos_left > 0.0 and p_clutch_engage > 0.4:
 		active_nos_hp = float(specs["nos_hp"])
 		p_nos_left = maxf(0.0, p_nos_left - dt)
+		if p_nos_left <= 0.0:
+			nos_held = false
+			_update_nos_btn_visual()
 
 	var load_f: float = clampf(p_clutch_engage * (0.55 + 0.45 * clampf(p_speed / 35.0, 0.0, 1.0)), 0.15, 1.0)
 	_step_boost_pressure(dt, p_rpm, redline, boost_throttle, load_f)
