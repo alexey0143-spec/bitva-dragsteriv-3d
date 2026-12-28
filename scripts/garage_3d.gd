@@ -44,11 +44,12 @@ var drag_touch_idx: int = -1
 var auto_rotate: bool = true
 
 var active_tab: String = "parts"
-var active_part_cat: String = "pistons"
+var active_part_cat: String = "engine"
 var xray_enabled: bool = false
 var active_boost_filter: String = "all"
 
 func _ready() -> void:
+	sub_bar.columns = 5
 	_build_3d_showroom_props()
 	_apply_static_ui_theme()
 
@@ -84,12 +85,10 @@ func _build_3d_showroom_props() -> void:
 	softbox_mat.emission = Color(0.92, 0.95, 1.0)
 	softbox_mat.emission_energy_multiplier = 1.6
 
-	# Стельові студійні софтбокси (відбиваються в лаку кузова!)
 	for z_off: float in [-1.8, 1.8]:
 		_add_studio_box(Vector3(0.0, 4.4, z_off), Vector3(5.6, 0.08, 1.15), softbox_mat)
 		_add_studio_box(Vector3(0.0, 4.47, z_off), Vector3(5.8, 0.06, 1.30), pillar_mat)
 
-	# Задні архітектурні колони з неоновими смугами
 	for i: int in range(6):
 		var ang: float = PI * 0.70 + float(i) * (PI * 0.32)
 		var px: float = cos(ang) * 9.5
@@ -153,9 +152,10 @@ func _build_category_buttons() -> void:
 		sub_bar.remove_child(c)
 		c.queue_free()
 	var short_names: Dictionary = {
+		"engine": "Двигун",
+		"block": "Блок",
 		"pistons": "Поршні",
 		"valves": "Клапани",
-		"block": "Блок",
 		"turbo": "Наддув",
 		"nos": "NOS",
 		"gearbox": "КПП",
@@ -164,15 +164,15 @@ func _build_category_buttons() -> void:
 	}
 	for cat: String in GameData.PART_CATEGORIES:
 		var btn: Button = Button.new()
-		btn.custom_minimum_size = Vector2(0.0, 36.0)
-		btn.add_theme_font_size_override("font_size", 14)
+		btn.custom_minimum_size = Vector2(0.0, 34.0)
+		btn.add_theme_font_size_override("font_size", 13)
 		var label_txt: String = str(short_names.get(cat, cat))
 		if cat == active_part_cat:
 			btn.text = label_txt
-			UITheme.style_accent_button(btn, Color(0.25, 0.95, 0.62, 1.0), 8)
+			UITheme.style_accent_button(btn, Color(0.25, 0.95, 0.62, 1.0), 7)
 		else:
 			btn.text = label_txt
-			UITheme.style_button(btn, Color(0.11, 0.13, 0.19, 0.92), Color(0.22, 0.28, 0.38, 0.75), 8)
+			UITheme.style_button(btn, Color(0.11, 0.13, 0.19, 0.92), Color(0.22, 0.28, 0.38, 0.75), 7)
 		btn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		btn.pressed.connect(_select_part_category.bind(cat))
 		sub_bar.add_child(btn)
@@ -267,6 +267,10 @@ func _focus_on_category(cat: String) -> void:
 	var focus_pt: Vector3 = car_anchor.get_focus_world_pos(cat)
 	target_pivot_pos = focus_pt + Vector3(0.22, 0.0, 0.0)
 	match cat:
+		"engine":
+			orbit_dist = 2.35
+			orbit_yaw = 0.78
+			orbit_pitch = -0.34
 		"pistons":
 			orbit_dist = 1.85
 			orbit_yaw = 1.08
@@ -304,6 +308,15 @@ func _reset_camera() -> void:
 	orbit_pitch = -0.24
 	auto_rotate = not xray_enabled
 
+func _format_hp_corridor(min_h: int, max_h: int) -> String:
+	if min_h <= 0 and max_h >= 90000:
+		return "Без обмежень"
+	if min_h <= 0:
+		return "до %d к.с." % max_h
+	if max_h >= 90000:
+		return "від %d к.с." % min_h
+	return "%d–%d к.с." % [min_h, max_h]
+
 func _refresh_all(rebuild_3d: bool) -> void:
 	var specs: Dictionary = GameManager.compile_specs()
 	var tourney: Dictionary = GameManager.get_selected_tournament()
@@ -316,20 +329,23 @@ func _refresh_all(rebuild_3d: bool) -> void:
 			orbit_dist = 7.8
 
 	tier_badge.text = "[ ТИР %d ]" % int(specs["tier"])
-	car_title_lbl.text = str(specs["car_name"])
+	car_title_lbl.text = "%s (%.1fL)" % [str(specs["car_name"]), float(specs["disp_l"])]
 	tourney_badge.text = str(tourney["name"])
 	money_lbl.text = "$%d" % GameManager.money
 	_update_xray_btn_style()
 
-	hp_bar.value = clampf(float(specs["hp"]), 50.0, 2500.0)
+	var cur_hp: float = float(specs["hp"])
+	hp_bar.value = clampf(cur_hp, 50.0, 2500.0)
 	grip_bar.value = clampf(float(specs["grip"]), 0.7, 3.2)
 
 	var best_t: float = float(specs["best_time"])
 	var nos_hp: float = float(specs["nos_hp"])
 	var best_s: String = ("%.2f с" % best_t) if best_t > 0.0 else "--"
 	var nos_s: String = ("+%.0f" % nos_hp) if nos_hp > 0.0 else "немає"
-	stats_lbl.text = "%.0f к.с. (NOS: %s)  |  Вага: %.0f кг  |  Зачіп: %.2fx\nНаддув: %.1f / %.1f Bar  |  Відсічка: %.0f RPM  |  КПП: %d-ст.  |  Рекорд: %s" % [
-		float(specs["hp"]),
+	var peak_tq: float = float(specs["peak_na_torque_nm"]) * (1.0 + float(specs["boost_max"]) * float(specs["boost_eff"]))
+	stats_lbl.text = "%.0f к.с. (%.0f Нм, NOS: %s)  |  Вага: %.0f кг  |  Зачіп: %.2fx\nНаддув: %.1f / %.1f Bar  |  Відсічка: %.0f RPM  |  КПП: %d-ст.  |  Рекорд: %s" % [
+		cur_hp,
+		peak_tq,
 		nos_s,
 		float(specs["weight"]),
 		float(specs["grip"]),
@@ -348,9 +364,17 @@ func _refresh_all(rebuild_3d: bool) -> void:
 		warn_lbl.modulate = Color(1.0, 0.78, 0.25)
 		warn_lbl.text = "\n".join(PackedStringArray(warns))
 
-	var allowed: bool = float(specs["hp"]) <= float(tourney["max_hp"])
-	race_btn.disabled = not allowed
-	race_btn.text = ("НА СТАРТ 400М  •  %s  ->" % str(tourney["name"])) if allowed else ("ЛІМІТ %d К.С. ПЕРЕВИЩЕНО (ЗМІНИ ТУРНІР)" % int(tourney["max_hp"]))
+	var min_hp_req: float = float(tourney.get("min_hp", 0))
+	var max_hp_req: float = float(tourney.get("max_hp", 99999))
+	if cur_hp < min_hp_req:
+		race_btn.disabled = true
+		race_btn.text = "МІНІМУМ %d к.с. ДЛЯ ЦЬОГО ТУРНІРУ!" % int(min_hp_req)
+	elif cur_hp > max_hp_req:
+		race_btn.disabled = true
+		race_btn.text = "ЛІМІТ %d к.с. ПЕРЕВИЩЕНО!" % int(max_hp_req)
+	else:
+		race_btn.disabled = false
+		race_btn.text = "НА СТАРТ 400М  •  %s  ->" % str(tourney["name"])
 
 	_rebuild_right_list(specs)
 
@@ -400,15 +424,15 @@ func _on_select_tourney(tid: String) -> void:
 func _matches_boost_filter(p: Dictionary) -> bool:
 	if active_boost_filter == "all":
 		return true
-	var btype: String = str(p.get("boost_type", "na"))
+	var btype: String = str(p.get("type", "na"))
 	if btype == "na":
 		return true
 	if active_boost_filter == "turbo":
 		return btype == "turbo"
-	if active_boost_filter == "twin":
-		return btype == "twin_turbo"
-	if active_boost_filter == "sc":
-		return btype == "supercharger"
+	if active_boost_filter == "centrifugal":
+		return btype == "centrifugal"
+	if active_boost_filter == "positive":
+		return btype == "screw" or btype == "roots"
 	return true
 
 func _make_card_button(title: String, subtitle: String, badge_text: String, state_kind: String, disabled_flag: bool) -> Button:
@@ -446,16 +470,16 @@ func _rebuild_right_list(specs: Dictionary) -> void:
 			fbar.add_theme_constant_override("separation", 5)
 			var filters: Array[Dictionary] = [
 				{"id": "all", "label": "Усі"},
-				{"id": "turbo", "label": "Турбіни (3)"},
-				{"id": "twin", "label": "Бі-Турбо"},
-				{"id": "sc", "label": "Нагнітачі (3)"}
+				{"id": "turbo", "label": "Турбо / Бі-Турбо"},
+				{"id": "centrifugal", "label": "Відцентровий"},
+				{"id": "positive", "label": "Roots / Гвинт"}
 			]
 			for f_info: Dictionary in filters:
 				var fid: String = str(f_info["id"])
 				var fbtn: Button = Button.new()
 				fbtn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 				fbtn.custom_minimum_size = Vector2(0.0, 34.0)
-				fbtn.add_theme_font_size_override("font_size", 13)
+				fbtn.add_theme_font_size_override("font_size", 12)
 				fbtn.text = str(f_info["label"])
 				if active_boost_filter == fid:
 					UITheme.style_accent_button(fbtn, Color(0.25, 0.85, 1.0, 1.0), 7)
@@ -512,7 +536,7 @@ func _rebuild_right_list(specs: Dictionary) -> void:
 		content_vbox.add_child(grid)
 
 		var lbl1: Label = Label.new()
-		lbl1.text = "Головна пара КПП: %.2f  (розгін <-> максималка)" % float(specs["final_drive"])
+		lbl1.text = "Головна пара КПП: %.2f  (тяга зі старту <-> максималка)" % float(specs["final_drive"])
 		lbl1.add_theme_font_size_override("font_size", 14)
 		content_vbox.add_child(lbl1)
 		var fd_sl: HSlider = HSlider.new()
@@ -560,7 +584,7 @@ func _rebuild_right_list(specs: Dictionary) -> void:
 			var current: bool = (cid == GameManager.current_car_id)
 			var can_buy: bool = GameManager.money >= price
 
-			var title_s: String = "[Тир %d] %s" % [int(c["tier"]), str(c["name"])]
+			var title_s: String = "[Тир %d] %s (%.1fL)" % [int(c["tier"]), str(c["name"]), float(c.get("base_disp", 2.0))]
 			var sub_s: String = "База: %.0f к.с.  |  Вага: %.0f кг  |  Зачіп: %.2fx" % [float(c["base_hp"]), float(c["base_weight"]), float(c["base_grip"])]
 			var badge_s: String = "У ГАРАЖІ (АКТИВНЕ)" if current else ("ОБРАТИ" if owned else "$%d" % price)
 			var kind_s: String = "equipped" if current else ("owned" if owned else ("affordable" if can_buy else "locked"))
@@ -570,15 +594,19 @@ func _rebuild_right_list(specs: Dictionary) -> void:
 			content_vbox.add_child(btn)
 
 	elif active_tab == "tourneys":
+		var cur_hp_val: float = float(specs["hp"])
 		for t_var: Variant in GameData.TOURNAMENTS:
 			var t: Dictionary = t_var as Dictionary
 			var tid: String = str(t["id"])
 			var sel: bool = (tid == GameManager.selected_tournament_id)
-			var max_h: int = int(t["max_hp"])
-			var lim_s: String = "Без ліміту к.с." if max_h > 9000 else ("Ліміт: до %d к.с." % max_h)
-			var sub_t: String = "%s  |  Перемога: +$%d  |  Участь: +$%d" % [lim_s, int(t["win_prize"]), int(t["lose_prize"])]
+			var min_h: int = int(t.get("min_hp", 0))
+			var max_h: int = int(t.get("max_hp", 99999))
+			var corr_s: String = _format_hp_corridor(min_h, max_h)
+			var fit_ok: bool = (cur_hp_val >= float(min_h) and cur_hp_val <= float(max_h))
+			var fit_tag: String = "ДОПУСК Є" if fit_ok else "НЕ ПРОХОДИТЬ ПО К.С."
+			var sub_t: String = "Коридор: %s (%s)  |  Перемога: +$%d  |  Участь: +$%d" % [corr_s, fit_tag, int(t["win_prize"]), int(t["lose_prize"])]
 			var badge_t: String = "ОБРАНО" if sel else "ОБРАТИ"
-			var kind_t: String = "equipped" if sel else "owned"
+			var kind_t: String = "equipped" if sel else ("owned" if fit_ok else "affordable")
 			var btn: Button = _make_card_button(str(t["name"]), sub_t, badge_t, kind_t, sel)
 			btn.pressed.connect(_on_select_tourney.bind(tid))
 			content_vbox.add_child(btn)
