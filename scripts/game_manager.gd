@@ -122,36 +122,58 @@ func compile_specs() -> Dictionary:
 	var cfg: Dictionary = get_current_config()
 	var tuning: Dictionary = cfg["tuning"] as Dictionary
 
+	var eng: Dictionary = get_installed_part("engine")
+	var blk: Dictionary = get_installed_part("block")
 	var pis: Dictionary = get_installed_part("pistons")
 	var val: Dictionary = get_installed_part("valves")
-	var blk: Dictionary = get_installed_part("block")
 	var trb: Dictionary = get_installed_part("turbo")
 	var nos: Dictionary = get_installed_part("nos")
 	var gb: Dictionary = get_installed_part("gearbox")
 	var tir: Dictionary = get_installed_part("tires")
 	var ch: Dictionary = get_installed_part("chassis")
 
-	var internal_hp_add: float = float(pis["hp_add"]) + float(val["hp_add"]) + float(blk["hp_add"])
-	var internal_hp_mult: float = float(pis["hp_mult"]) * float(val["hp_mult"]) * float(blk["hp_mult"])
-	var base_hp: float = (float(car["base_hp"]) + internal_hp_add) * internal_hp_mult
-	var total_hp: float = base_hp * float(trb["hp_mult"]) * float(gb["eff"])
+	var is_stock_eng: bool = bool(eng.get("is_stock", true))
+	var core_hp: float = float(car["base_hp"]) if is_stock_eng else float(eng["base_hp"])
+	var disp_l: float = float(car.get("base_disp", 2.0)) if is_stock_eng else float(eng["disp_l"])
+	var core_redline: float = float(car.get("base_redline", 6500.0)) if is_stock_eng else float(eng["base_redline"])
+	var eng_model: String = str(car["stock_eng"]) if is_stock_eng else str(eng["model"])
+
+	var redline: float = clampf(core_redline + float(pis["redline_add"]) + float(val["redline_add"]), 5500.0, 10800.0)
+	var na_hp: float = core_hp * float(blk["hp_mult"]) * float(pis["hp_mult"]) * float(val["hp_mult"])
+
+	var boost_bar: float = float(trb["boost_bar"])
+	var boost_eff: float = float(trb.get("boost_eff", 0.45))
+	var boost_type: String = str(trb.get("type", "na"))
+	# Синергія продувки ГБЦ з наддувом: 4V/5V голови краще реалізують високий тиск
+	var head_flow_bonus: float = 1.0 + (float(val["high_tq_mult"]) - 0.90) * 0.25
+	var boost_hp_mult: float = 1.0 + boost_bar * boost_eff * clampf(head_flow_bonus, 0.92, 1.12)
+	var drivetrain_eff: float = float(gb["eff"])
+	# Пікова потужність на маховику / колесах для класифікації в турнірах
+	var crank_hp: float = na_hp * boost_hp_mult
+	var wheel_hp: float = crank_hp * drivetrain_eff
+
+	# Піковий крутний момент NA (Нм) з фізики: HP = (Tq_Nm * RPM_peak) / 7127
+	var peak_rpm_ratio: float = float(val.get("peak_rpm_ratio", 0.65))
+	var peak_tq_rpm: float = clampf(1200.0 + (redline - 1200.0) * peak_rpm_ratio, 2800.0, redline * 0.92)
+	var peak_na_torque_nm: float = maxf(95.0, (na_hp * 7127.0) / (peak_tq_rpm * 1.06) + disp_l * 14.0)
 
 	var raw_weight: float = (
 		float(car["base_weight"])
+		+ float(eng["weight"])
+		+ float(blk["weight"])
 		+ float(pis["weight"])
 		+ float(val["weight"])
-		+ float(blk["weight"])
 		+ float(trb["weight"])
 		+ float(nos["weight"])
 		+ float(gb["weight"])
 		+ float(tir["weight"])
 		+ float(ch["weight"])
 	)
-	var total_weight: float = maxf(600.0, raw_weight)
+	var total_weight: float = maxf(580.0, raw_weight)
 
 	var psi: float = float(tuning.get("tire_psi", 28.0))
-	var psi_bonus: float = (28.0 - psi) * 0.015
-	var total_grip: float = maxf(0.7, float(car["base_grip"]) + float(tir["grip_add"]) + psi_bonus)
+	var psi_bonus: float = (28.0 - psi) * 0.016
+	var total_grip: float = maxf(0.75, float(car["base_grip"]) + float(tir["grip_add"]) + psi_bonus)
 
 	var paint_idx: int = int(cfg.get("paint_idx", 0))
 	var paint_col: Color = car["default_paint"] as Color
@@ -159,25 +181,32 @@ func compile_specs() -> Dictionary:
 		var preset: Dictionary = GameData.PAINT_PRESETS[paint_idx] as Dictionary
 		paint_col = preset["color"] as Color
 
-	var eng_model: String = str(car["stock_eng"])
-	var redline: float = clampf(
-		float(car.get("base_redline", 6800.0)) + float(pis["redline_add"]) + float(val["redline_add"]),
-		5800.0,
-		10500.0
-	)
-	var max_safe_boost: float = float(blk["base_max_boost"]) + float(pis["max_boost_add"])
-	var cur_boost_max: float = float(trb["boost_bar"])
+	var blk_limit: float = float(blk["max_boost"])
+	var pis_limit: float = float(pis["max_boost"])
+	# Реальна межа міцності двигуна визначається слабкою ланкою (блок або поршні) + невеликий запас від сильнішого вузла
+	var min_limit: float = minf(blk_limit, pis_limit)
+	var max_limit: float = maxf(blk_limit, pis_limit)
+	var max_safe_boost: float = min_limit + (max_limit - min_limit) * 0.15
+	var overboost_bar: float = maxf(0.0, boost_bar - max_safe_boost)
+	var turbo_overboost: bool = overboost_bar > 0.02
 
 	var warnings: Array[String] = []
-	var turbo_overboost: bool = cur_boost_max > max_safe_boost
 	if turbo_overboost:
-		warnings.append("! Наддув %.1f Bar перевищує міцність ШПГ/блоку (ліміт %.1f Bar)!" % [cur_boost_max, max_safe_boost])
-	if total_hp > 420.0 and total_grip < 1.38:
-		warnings.append("! Слабкий зачіп під %.0f к.с. — постав драг-сліки або знизь PSI." % total_hp)
-	if total_hp > 650.0 and not bool(ch["wheelie_bar"]):
-		warnings.append("! >650 к.с. без Віллі-бару — авто буде сильно задирати ніс!")
-	if total_hp > 1100.0 and not bool(ch["parachute"]):
-		warnings.append("! Рекомендується парашут для швидкого гальмування на фініші.")
+		var weak_part: String = "поршні (%s: %.1f Bar)" % [str(pis["name"]), pis_limit]
+		if blk_limit < pis_limit:
+			weak_part = "блок (%s: %.1f Bar)" % [str(blk["name"]), blk_limit]
+		warnings.append("! ПЕРЕДУВ %.1f Bar > ліміту %.1f Bar! Слабка ланка — %s." % [boost_bar, max_safe_boost, weak_part])
+	if crank_hp > 360.0 and total_grip < 1.35:
+		warnings.append("! Слабкий зачіп під %.0f к.с. — постав драг-сліки або знизь тиск PSI." % crank_hp)
+	if crank_hp > 650.0 and not bool(ch["wheelie_bar"]):
+		warnings.append("! >650 к.с. без Віллі-бару — авто сильно підніматиме ніс на старті!")
+	if crank_hp > 1100.0 and not bool(ch["parachute"]):
+		warnings.append("! Рекомендується парашут для безпечного гальмування після 400м.")
+
+	var gb_ratios_raw: Array = gb.get("ratios", [3.25, 2.08, 1.44, 1.06, 0.84]) as Array
+	var gb_ratios: Array[float] = []
+	for r_v: Variant in gb_ratios_raw:
+		gb_ratios.append(float(r_v))
 
 	return {
 		"car_id": str(car["id"]),
@@ -187,28 +216,43 @@ func compile_specs() -> Dictionary:
 		"tier": int(car["tier"]),
 		"paint_color": paint_col,
 		"paint_idx": paint_idx,
-		"hp": total_hp,
-		"base_hp_no_boost": base_hp,
+		"hp": crank_hp,
+		"wheel_hp": wheel_hp,
+		"base_hp_no_boost": na_hp,
+		"disp_l": disp_l,
+		"peak_na_torque_nm": peak_na_torque_nm,
+		"peak_rpm_ratio": peak_rpm_ratio,
+		"low_tq_mult": float(val.get("low_tq_mult", 1.0)),
+		"high_tq_mult": float(val.get("high_tq_mult", 1.0)),
 		"weight": total_weight,
 		"grip": total_grip,
 		"drag_cd": float(car["drag_cd"]),
+		"frontal_area": float(car.get("frontal_area", 2.05)),
+		"wheelbase": float(car.get("wheelbase", 2.65)),
+		"cg_height": float(car.get("cg_height", 0.52)),
+		"wheel_radius": float(car.get("wheel_radius", 0.33)),
 		"redline": redline,
 		"max_safe_boost": max_safe_boost,
+		"overboost_bar": overboost_bar,
 		"engine_model": eng_model,
 		"pistons_model": str(pis["model"]),
 		"valves_model": str(val["model"]),
 		"block_model": str(blk["model"]),
 		"turbo_model": str(trb["model"]),
 		"turbo_mount": str(trb.get("mount", "Mount_Turbo")),
-		"boost_type": str(trb.get("boost_type", "na")),
-		"boost_max": cur_boost_max,
+		"boost_type": boost_type,
+		"boost_max": boost_bar,
+		"boost_eff": boost_eff,
 		"spool_rate": float(trb["spool_rate"]),
+		"spool_rpm_min": float(trb.get("spool_rpm_min", 2800.0)),
 		"turbo_overboost": turbo_overboost,
 		"nos_model": str(nos["model"]),
 		"nos_hp": float(nos["nos_hp"]),
 		"nos_time": float(nos["nos_time"]),
 		"gearbox_model": str(gb["model"]),
 		"gears": int(gb["gears"]),
+		"gear_ratios_raw": gb_ratios,
+		"drivetrain_eff": drivetrain_eff,
 		"shift_delay": float(gb["shift_delay"]),
 		"use_drag_wheels": bool(tir["use_drag_wheels"]),
 		"wheelie_bar": bool(ch["wheelie_bar"]),
@@ -225,6 +269,7 @@ func get_selected_tournament() -> Dictionary:
 			var td: Dictionary = t as Dictionary
 			if str(td["id"]) == selected_tournament_id:
 				return td
+	selected_tournament_id = "free"
 	return GameData.TOURNAMENTS[0] as Dictionary
 
 func add_money(amount: int) -> void:
@@ -278,3 +323,4 @@ func load_game() -> void:
 		for cid_key: Variant in car_configs.keys():
 			_ensure_car_config(str(cid_key))
 		_ensure_car_config(current_car_id)
+		get_selected_tournament()
