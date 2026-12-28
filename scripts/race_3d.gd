@@ -2,6 +2,7 @@ extends Node3D
 
 const GameData = preload("res://scripts/game_data.gd")
 const UITheme = preload("res://scripts/ui_theme.gd")
+const BeamNG = preload("res://scripts/beamng_hud.gd")
 const BRAKE_ZONE_M: float = 350.0
 const GRAVITY: float = 9.81
 const AIR_DENSITY: float = 1.225
@@ -72,6 +73,7 @@ var p_wheelie_angle: float = 0.0
 var p_wheelie_vel: float = 0.0
 var p_slip_ratio: float = 0.0
 var p_time_0_100: float = 0.0
+var p_reaction_time: float = -1.0
 var p_finished: bool = false
 var p_finish_time: float = 0.0
 var p_trap_kmh: float = 0.0
@@ -94,9 +96,12 @@ var stage_timer: float = 0.0
 var green_light: bool = false
 var race_time: float = 0.0
 var feedback_timer: float = 0.0
+var _last_ui_dt: float = 0.016
 
 var smoke_left: CPUParticles3D = null
 var smoke_right: CPUParticles3D = null
+var tacho_widget: BeamNG.TachoWidget = null
+var pedals_widget: BeamNG.PedalsEngineWidget = null
 static var _road_tex_cache: Dictionary = {}
 
 func _ready() -> void:
@@ -149,26 +154,54 @@ func _ready() -> void:
 	status_lbl.text = "%s (%s)\nТРИМАЙ ЗЧЕПЛЕННЯ + ГАЗ (2-STEP LAUNCH)!" % [round_banner, dist_label]
 
 func _apply_hud_theme() -> void:
-	var panel_bg: Color = Color(0.05, 0.07, 0.11, 0.88)
-	var border_c: Color = Color(0.22, 0.44, 0.68, 0.72)
-	telemetry_bg.add_theme_stylebox_override("panel", UITheme.make_panel_style(panel_bg, border_c, 12, 1))
-	progress_bg.add_theme_stylebox_override("panel", UITheme.make_panel_style(panel_bg, border_c, 10, 1))
-	tree_panel.add_theme_stylebox_override("panel", UITheme.make_panel_style(Color(0.06, 0.07, 0.09, 0.92), Color(0.35, 0.40, 0.48, 0.85), 12, 2))
-	gauges_bg.add_theme_stylebox_override("panel", UITheme.make_panel_style(panel_bg, border_c, 12, 1))
+	BeamNG.style_panel(telemetry_bg, BeamNG.BG_PANEL, BeamNG.BORDER_SUBTLE, 5)
+	BeamNG.style_panel(progress_bg, BeamNG.BG_PANEL, BeamNG.BORDER_SUBTLE, 4)
+	BeamNG.style_panel(tree_panel, Color(0.06, 0.07, 0.09, 0.90), BeamNG.BORDER_BRIGHT, 5)
 
-	UITheme.style_button(clutch_btn, Color(0.16, 0.18, 0.25, 0.90), Color(0.45, 0.56, 0.74, 0.9), 12)
-	UITheme.style_accent_button(shift_up_btn, Color(0.25, 0.88, 1.0, 1.0), 12)
-	UITheme.style_button(shift_down_btn, Color(0.12, 0.15, 0.22, 0.90), Color(0.34, 0.46, 0.64, 0.85), 10)
-	UITheme.style_accent_button(nos_btn, Color(0.16, 0.68, 1.0, 1.0), 14)
-	UITheme.style_cta_button(gas_btn, Color(0.14, 0.66, 0.30, 0.94), 14)
-	UITheme.style_button(cam_mode_btn, Color(0.10, 0.13, 0.20, 0.90), border_c, 9)
-	UITheme.style_button(top_garage_btn, Color(0.14, 0.12, 0.18, 0.90), Color(0.55, 0.42, 0.68, 0.8), 9)
-	UITheme.style_cta_button(restart_btn, Color(0.14, 0.60, 0.32, 0.96), 11)
-	UITheme.style_button(garage_btn, Color(0.14, 0.18, 0.28, 0.96), border_c, 11)
+	player_dot.color = BeamNG.ORANGE
+	bot_dot.color = Color(0.84, 0.88, 0.94, 0.92)
+	gear_big_lbl.add_theme_color_override("font_color", BeamNG.ORANGE)
+	info_lbl.add_theme_color_override("font_color", BeamNG.TEXT_WHITE)
+	finish_tag_lbl.add_theme_color_override("font_color", BeamNG.TEXT_MUTED)
 
-	UITheme.style_progress_bar(tach_bar, Color(0.04, 0.05, 0.08, 0.95), Color(0.24, 0.86, 0.52, 1.0), 6)
-	UITheme.style_progress_bar(boost_bar, Color(0.04, 0.05, 0.08, 0.95), Color(0.22, 0.78, 1.0, 1.0), 5)
-	UITheme.style_progress_bar(nos_bar, Color(0.04, 0.05, 0.08, 0.95), Color(0.28, 0.54, 1.0, 1.0), 5)
+	# Сенсорні педалі та кнопки керування у стилі BeamNG (темно-графітові з чіткою оранжевою/семантичною рамкою)
+	BeamNG.style_pedal(clutch_btn, BeamNG.BLUE, Color(0.07, 0.09, 0.13, 0.84), 6)
+	BeamNG.style_pedal(shift_up_btn, BeamNG.ORANGE, Color(0.14, 0.09, 0.05, 0.88), 6)
+	BeamNG.style_pedal(shift_down_btn, Color(0.62, 0.66, 0.74, 0.85), BeamNG.BG_BTN, 5)
+	BeamNG.style_pedal(gas_btn, BeamNG.GREEN, Color(0.06, 0.14, 0.09, 0.88), 6)
+	BeamNG.style_btn(cam_mode_btn, BeamNG.BG_BTN, BeamNG.BORDER_SUBTLE, 5)
+	BeamNG.style_btn(top_garage_btn, BeamNG.BG_BTN, BeamNG.BORDER_SUBTLE, 5)
+	BeamNG.style_btn_cta(restart_btn, BeamNG.ORANGE, 5)
+	BeamNG.style_btn(garage_btn, BeamNG.BG_BTN, BeamNG.BORDER_BRIGHT, 5)
+
+	# Замінюємо стару прямокутну шкалу на процедурні UI Apps BeamNG (Tacho2 + Pedals & Engine)
+	gauges_bg.visible = false
+	var hud_root: Control = $HUD/Root as Control
+	if hud_root != null:
+		if tacho_widget == null:
+			tacho_widget = BeamNG.TachoWidget.new()
+			tacho_widget.name = "BeamNGTacho"
+			tacho_widget.anchor_left = 0.5
+			tacho_widget.anchor_right = 0.5
+			tacho_widget.anchor_top = 1.0
+			tacho_widget.anchor_bottom = 1.0
+			tacho_widget.offset_left = -102.0
+			tacho_widget.offset_right = 102.0
+			tacho_widget.offset_top = -212.0
+			tacho_widget.offset_bottom = -8.0
+			hud_root.add_child(tacho_widget)
+		if pedals_widget == null:
+			pedals_widget = BeamNG.PedalsEngineWidget.new()
+			pedals_widget.name = "BeamNGPedals"
+			pedals_widget.anchor_left = 0.0
+			pedals_widget.anchor_right = 0.0
+			pedals_widget.anchor_top = 0.0
+			pedals_widget.anchor_bottom = 0.0
+			pedals_widget.offset_left = 14.0
+			pedals_widget.offset_top = 104.0
+			pedals_widget.offset_right = 184.0
+			pedals_widget.offset_bottom = 212.0
+			hud_root.add_child(pedals_widget)
 
 func _set_gas(v: bool) -> void:
 	gas_held = v
@@ -189,15 +222,15 @@ func _update_nos_btn_visual() -> void:
 	if p_nos_left <= 0.0:
 		nos_btn.disabled = true
 		nos_btn.text = "NOS\nВИМК"
-		UITheme.style_button(nos_btn, Color(0.10, 0.12, 0.16, 0.82), Color(0.28, 0.32, 0.38, 0.55), 14)
+		BeamNG.style_btn(nos_btn, Color(0.07, 0.08, 0.10, 0.72), BeamNG.BORDER_SUBTLE, 6)
 	elif nos_held:
 		nos_btn.disabled = false
 		nos_btn.text = "NOS\nУВІМК!"
-		UITheme.style_cta_button(nos_btn, Color(0.08, 0.54, 0.96, 0.98), 14)
+		BeamNG.style_btn_cta(nos_btn, BeamNG.ORANGE, 6)
 	else:
 		nos_btn.disabled = false
 		nos_btn.text = "NOS\nВИМК"
-		UITheme.style_accent_button(nos_btn, Color(0.16, 0.68, 1.0, 1.0), 14)
+		BeamNG.style_pedal(nos_btn, BeamNG.ORANGE, Color(0.14, 0.09, 0.05, 0.84), 6)
 
 func _on_primary_finish_action() -> void:
 	if next_action_mode == "next_round":
@@ -808,6 +841,7 @@ func _on_cycle_camera() -> void:
 	cam_mode_btn.text = labels[cam_mode]
 
 func _physics_process(delta: float) -> void:
+	_last_ui_dt = delta
 	_update_lights(delta)
 
 	if not green_light:
@@ -817,6 +851,8 @@ func _physics_process(delta: float) -> void:
 		return
 
 	race_time += delta
+	if p_reaction_time < 0.0 and gas_held and not clutch_held:
+		p_reaction_time = race_time
 	if feedback_timer > 0.0:
 		feedback_timer -= delta
 		if feedback_timer <= 0.0 and not p_finished:
@@ -1244,46 +1280,35 @@ func _update_ui() -> void:
 	var kmh: int = int(p_speed * 3.6)
 	var p_dist: float = clampf(player_car.position.z, 0.0, race_distance_m)
 	var b_dist: float = clampf(bot_car.position.z, 0.0, race_distance_m)
+	var gear_str: String = "N" if (clutch_held and p_speed < 1.5) else ("%d" % p_gear)
+	var rt_str: String = ("%.3f с" % p_reaction_time) if p_reaction_time >= 0.0 else "--"
 
-	gear_big_lbl.text = "%d" % p_gear
-	info_lbl.text = "[%s]  %d км/год (%.0f Нм)\nДистанція: %d / %d м\nЧас: %.2f с  (Суперник: %.0f к.с.)" % [
-		round_banner, kmh, p_torque_nm, int(p_dist), int(race_distance_m), race_time, b_hp
+	gear_big_lbl.text = gear_str
+	info_lbl.text = "%s  •  RT: %s  •  %d км/год\nДистанція: %d / %d м  •  Час: %.2f с\nТяга: %.0f Нм  •  Суперник: %.0f к.с." % [
+		round_banner, rt_str, kmh, int(p_dist), int(race_distance_m), race_time, p_torque_nm, b_hp
 	]
 
 	var track_px: float = maxf(120.0, progress_bg.size.x - 96.0)
 	player_dot.position.x = 38.0 + (p_dist / race_distance_m) * track_px
 	bot_dot.position.x = 38.0 + (b_dist / race_distance_m) * track_px
 
-	tach_lbl.text = "RPM: %d / %d" % [int(p_rpm), int(float(specs["redline"]))]
-	boost_lbl.text = "BOOST: %.2f Bar" % p_boost
-	tach_bar.value = p_rpm
-	boost_bar.value = p_boost
-
-	var nos_total: float = float(specs["nos_time"])
-	var nos_pct: float = (p_nos_left / maxf(0.01, nos_total)) * 100.0 if nos_total > 0.0 else 0.0
-	nos_bar.value = nos_pct
-
-	var state_tag: String = "OK"
-	if p_engine_heat > 0.25:
-		state_tag = "ПЕРЕДУВ / ДЕТОНАЦІЯ! (-%d%%)" % int(p_engine_heat * 40.0)
-		heat_lbl.modulate = Color(1.0, 0.32, 0.28)
-	elif p_slip_ratio > 0.16:
-		state_tag = "БУКС КОЛІС!"
-		heat_lbl.modulate = Color(1.0, 0.82, 0.28)
-	elif p_wheelie_angle > 0.07:
-		state_tag = "ВІЛЛІ (%.0f°)" % rad_to_deg(p_wheelie_angle)
-		heat_lbl.modulate = Color(0.38, 0.94, 1.0)
-	else:
-		heat_lbl.modulate = Color(0.84, 0.90, 0.98)
-	heat_lbl.text = "Статус: %s  |  NOS: %d%%" % [state_tag, int(nos_pct)]
-
 	var redline: float = float(specs["redline"])
-	if p_rpm >= redline * 0.97:
-		tach_bar.modulate = Color(1.0, 0.26, 0.26)
-		gear_big_lbl.modulate = Color(1.0, 0.28, 0.28)
+	var boost_max: float = maxf(0.1, float(specs["boost_max"]))
+	var nos_total: float = float(specs["nos_time"])
+	var nos_frac: float = (p_nos_left / maxf(0.01, nos_total)) if nos_total > 0.0 else 0.0
+	var nos_active: bool = nos_held and gas_held and p_nos_left > 0.0 and not clutch_held and not p_finished
+
+	if tacho_widget != null:
+		tacho_widget.set_data(p_rpm, redline, kmh, gear_str, p_boost, boost_max, nos_frac, nos_active, p_engine_heat > 0.25)
+
+	if pedals_widget != null:
+		var thr_val: float = 1.0 if gas_held else 0.0
+		var cl_val: float = 1.0 if clutch_held else clampf(1.0 - p_clutch_engage, 0.0, 1.0)
+		pedals_widget.set_data(thr_val, cl_val, p_slip_ratio, p_engine_heat, rad_to_deg(p_wheelie_angle), _last_ui_dt)
+
+	if p_rpm >= redline * 0.96:
+		gear_big_lbl.modulate = BeamNG.RED
 	elif p_rpm >= redline * 0.86:
-		tach_bar.modulate = Color(0.28, 1.0, 0.48)
-		gear_big_lbl.modulate = Color(0.30, 1.0, 0.55)
+		gear_big_lbl.modulate = BeamNG.ORANGE
 	else:
-		tach_bar.modulate = Color(0.88, 0.94, 1.0)
-		gear_big_lbl.modulate = Color(1.0, 1.0, 1.0)
+		gear_big_lbl.modulate = Color.WHITE

@@ -2,6 +2,7 @@ extends Node3D
 
 const GameData = preload("res://scripts/game_data.gd")
 const UITheme = preload("res://scripts/ui_theme.gd")
+const BeamNG = preload("res://scripts/beamng_hud.gd")
 
 @onready var studio_root: Node3D = $StudioRoot
 @onready var car_anchor: CarAssembler3D = $CarAnchor
@@ -49,6 +50,7 @@ var xray_enabled: bool = false
 var active_boost_filter: String = "all"
 var dist_buttons: Array[Button] = []
 var map_buttons: Array[Button] = []
+var specs_widget: BeamNG.GarageSpecsWidget = null
 
 func _ready() -> void:
 	sub_bar.columns = 5
@@ -106,17 +108,17 @@ func _refresh_distance_buttons() -> void:
 		var dm: float = float(dd["meters"])
 		var b: Button = dist_buttons[i]
 		if is_equal_approx(cur_d, dm):
-			UITheme.style_accent_button(b, Color(0.24, 0.88, 1.0, 1.0), 7)
+			BeamNG.style_btn_active(b, BeamNG.ORANGE, 5)
 		else:
-			UITheme.style_button(b, Color(0.09, 0.12, 0.18, 0.92), Color(0.24, 0.32, 0.44, 0.78), 7)
+			BeamNG.style_btn(b, BeamNG.BG_BTN, BeamNG.BORDER_SUBTLE, 5)
 
 func _build_map_selector() -> void:
 	var row: HBoxContainer = HBoxContainer.new()
 	row.add_theme_constant_override("separation", 6)
 	var cap: Label = Label.new()
 	cap.text = "Траса:"
-	cap.add_theme_font_size_override("font_size", 14)
-	cap.add_theme_color_override("font_color", Color(0.75, 0.85, 0.96, 1.0))
+	cap.add_theme_font_size_override("font_size", 13)
+	cap.add_theme_color_override("font_color", BeamNG.TEXT_MUTED)
 	row.add_child(cap)
 	map_buttons.clear()
 	for m_var: Variant in GameData.RACE_MAPS:
@@ -146,9 +148,9 @@ func _refresh_map_buttons() -> void:
 		var mid: String = str(md["id"])
 		var b: Button = map_buttons[i]
 		if cur_m == mid:
-			UITheme.style_accent_button(b, Color(0.96, 0.68, 0.22, 1.0), 7)
+			BeamNG.style_btn_active(b, BeamNG.ORANGE, 5)
 		else:
-			UITheme.style_button(b, Color(0.09, 0.12, 0.18, 0.92), Color(0.24, 0.32, 0.44, 0.78), 7)
+			BeamNG.style_btn(b, BeamNG.BG_BTN, BeamNG.BORDER_SUBTLE, 5)
 
 func _build_3d_showroom_props() -> void:
 	var pillar_mat: StandardMaterial3D = StandardMaterial3D.new()
@@ -189,19 +191,33 @@ func _add_studio_box(pos: Vector3, sz: Vector3, mat: Material) -> void:
 	studio_root.add_child(mi)
 
 func _apply_static_ui_theme() -> void:
-	var glass_bg: Color = Color(0.06, 0.08, 0.12, 0.90)
-	var border_col: Color = Color(0.20, 0.44, 0.68, 0.72)
-	top_bar.add_theme_stylebox_override("panel", UITheme.make_panel_style(glass_bg, border_col, 12, 1))
-	stats_box.add_theme_stylebox_override("panel", UITheme.make_panel_style(glass_bg, border_col, 12, 1))
-	right_panel.add_theme_stylebox_override("panel", UITheme.make_panel_style(Color(0.065, 0.085, 0.13, 0.93), border_col, 12, 1))
+	BeamNG.style_panel(top_bar, BeamNG.BG_PANEL, BeamNG.BORDER_SUBTLE, 5)
+	BeamNG.style_panel(stats_box, BeamNG.BG_PANEL, BeamNG.BORDER_SUBTLE, 5)
+	BeamNG.style_panel(right_panel, Color(0.07, 0.08, 0.10, 0.88), BeamNG.BORDER_SUBTLE, 5)
 
-	UITheme.style_button(cam_reset_btn, Color(0.11, 0.14, 0.21, 0.92), Color(0.28, 0.42, 0.62, 0.8), 9)
-	UITheme.style_button(zoom_in_btn, Color(0.11, 0.14, 0.21, 0.92), Color(0.28, 0.42, 0.62, 0.8), 9)
-	UITheme.style_button(zoom_out_btn, Color(0.11, 0.14, 0.21, 0.92), Color(0.28, 0.42, 0.62, 0.8), 9)
-	UITheme.style_cta_button(race_btn, Color(0.12, 0.62, 0.30, 0.96), 11)
+	tier_badge.add_theme_color_override("font_color", BeamNG.ORANGE)
+	car_title_lbl.add_theme_color_override("font_color", BeamNG.TEXT_WHITE)
+	tourney_badge.add_theme_color_override("font_color", BeamNG.TEXT_MUTED)
+	money_lbl.add_theme_color_override("font_color", BeamNG.TEXT_WHITE)
 
-	UITheme.style_progress_bar(hp_bar, Color(0.04, 0.05, 0.08, 0.95), Color(0.96, 0.46, 0.14, 1.0), 5)
-	UITheme.style_progress_bar(grip_bar, Color(0.04, 0.05, 0.08, 0.95), Color(0.18, 0.84, 0.96, 1.0), 5)
+	BeamNG.style_btn(cam_reset_btn, BeamNG.BG_BTN, BeamNG.BORDER_SUBTLE, 5)
+	BeamNG.style_btn(zoom_in_btn, BeamNG.BG_BTN, BeamNG.BORDER_SUBTLE, 5)
+	BeamNG.style_btn(zoom_out_btn, BeamNG.BG_BTN, BeamNG.BORDER_SUBTLE, 5)
+	BeamNG.style_btn_cta(race_btn, BeamNG.ORANGE, 5)
+
+	# Замінюємо старі 2 смужки і текст на інженерну таблицю характеристик BeamNG
+	var stats_vbox: VBoxContainer = stats_lbl.get_parent() as VBoxContainer
+	var hp_row: Control = hp_bar.get_parent() as Control
+	if hp_row != null:
+		hp_row.visible = false
+	stats_lbl.visible = false
+	if stats_vbox != null and specs_widget == null:
+		specs_widget = BeamNG.GarageSpecsWidget.new()
+		specs_widget.name = "BeamNGGarageSpecs"
+		specs_widget.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		stats_vbox.add_child(specs_widget)
+		stats_vbox.move_child(specs_widget, 0)
+
 	_refresh_tab_styles()
 
 func _refresh_tab_styles() -> void:
@@ -215,11 +231,11 @@ func _refresh_tab_styles() -> void:
 		var tid: String = str(item["id"])
 		var b: Button = item["btn"] as Button
 		if tid == active_tab:
-			UITheme.style_accent_button(b, Color(0.24, 0.82, 1.0, 1.0), 8)
+			BeamNG.style_btn_active(b, BeamNG.ORANGE, 5)
 			b.modulate = Color(1.0, 1.0, 1.0)
 		else:
-			UITheme.style_button(b, Color(0.10, 0.12, 0.18, 0.92), Color(0.22, 0.28, 0.38, 0.75), 8)
-			b.modulate = Color(0.84, 0.90, 0.98)
+			BeamNG.style_btn(b, BeamNG.BG_BTN, BeamNG.BORDER_SUBTLE, 5)
+			b.modulate = Color(0.84, 0.87, 0.92)
 
 func _on_zoom_in() -> void:
 	orbit_dist = clampf(orbit_dist - 0.7, 1.35, 9.5)
@@ -250,15 +266,14 @@ func _build_category_buttons() -> void:
 	}
 	for cat: String in GameData.PART_CATEGORIES:
 		var btn: Button = Button.new()
-		btn.custom_minimum_size = Vector2(0.0, 34.0)
-		btn.add_theme_font_size_override("font_size", 13)
+		btn.custom_minimum_size = Vector2(0.0, 32.0)
+		btn.add_theme_font_size_override("font_size", 12)
 		var label_txt: String = str(short_names.get(cat, cat))
+		btn.text = label_txt
 		if cat == active_part_cat:
-			btn.text = label_txt
-			UITheme.style_accent_button(btn, Color(0.25, 0.95, 0.62, 1.0), 7)
+			BeamNG.style_btn_active(btn, BeamNG.ORANGE, 4)
 		else:
-			btn.text = label_txt
-			UITheme.style_button(btn, Color(0.11, 0.13, 0.19, 0.92), Color(0.22, 0.28, 0.38, 0.75), 7)
+			BeamNG.style_btn(btn, BeamNG.BG_BTN, BeamNG.BORDER_SUBTLE, 4)
 		btn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		btn.pressed.connect(_select_part_category.bind(cat))
 		sub_bar.add_child(btn)
@@ -345,9 +360,9 @@ func _on_toggle_xray() -> void:
 func _update_xray_btn_style() -> void:
 	xray_btn.text = "X-RAY: УВІМК" if xray_enabled else "X-RAY: ВИМК"
 	if xray_enabled:
-		UITheme.style_accent_button(xray_btn, Color(0.22, 0.88, 1.0, 1.0), 9)
+		BeamNG.style_btn_active(xray_btn, BeamNG.ORANGE, 5)
 	else:
-		UITheme.style_button(xray_btn, Color(0.11, 0.14, 0.21, 0.92), Color(0.28, 0.42, 0.62, 0.8), 9)
+		BeamNG.style_btn(xray_btn, BeamNG.BG_BTN, BeamNG.BORDER_SUBTLE, 5)
 
 func _focus_on_category(cat: String) -> void:
 	var focus_pt: Vector3 = car_anchor.get_focus_world_pos(cat)
@@ -425,34 +440,31 @@ func _refresh_all(rebuild_3d: bool) -> void:
 	_refresh_map_buttons()
 
 	var cur_hp: float = float(specs["hp"])
-	hp_bar.value = clampf(cur_hp, 50.0, 2500.0)
-	grip_bar.value = clampf(float(specs["grip"]), 0.7, 3.2)
-
 	var best_t: float = float(specs["best_time"])
 	var nos_hp: float = float(specs["nos_hp"])
 	var best_s: String = ("%.2f с" % best_t) if best_t > 0.0 else "--"
-	var nos_s: String = ("+%.0f" % nos_hp) if nos_hp > 0.0 else "немає"
 	var peak_tq: float = float(specs["peak_na_torque_nm"]) * (1.0 + float(specs["boost_max"]) * float(specs["boost_eff"]))
-	stats_lbl.text = "%.0f к.с. (%.0f Нм, NOS: %s)  |  Вага: %.0f кг  |  Зачіп: %.2fx\nНаддув: %.1f / %.1f Bar  |  Відсічка: %.0f RPM  |  КПП: %d-ст.  |  Рекорд (%s): %s" % [
-		cur_hp,
-		peak_tq,
-		nos_s,
-		float(specs["weight"]),
-		float(specs["grip"]),
-		float(specs["boost_max"]),
-		float(specs["max_safe_boost"]),
-		float(specs["redline"]),
-		int(specs["gears"]),
-		dist_lbl,
-		best_s
-	]
+	if specs_widget != null:
+		specs_widget.set_specs(
+			cur_hp,
+			peak_tq,
+			float(specs["boost_max"]),
+			float(specs["max_safe_boost"]),
+			float(specs["weight"]),
+			float(specs["grip"]),
+			int(specs["gears"]),
+			float(specs["redline"]),
+			nos_hp,
+			dist_lbl,
+			best_s
+		)
 
 	var warns: Array = specs["warnings"] as Array
 	if warns.is_empty():
-		warn_lbl.modulate = Color(0.38, 0.96, 0.56)
-		warn_lbl.text = "Конфігурація збалансована та готова до старту."
+		warn_lbl.modulate = BeamNG.GREEN
+		warn_lbl.text = "Стан вузлів: OK — конфігурація збалансована."
 	else:
-		warn_lbl.modulate = Color(1.0, 0.78, 0.25)
+		warn_lbl.modulate = BeamNG.ORANGE
 		warn_lbl.text = "\n".join(PackedStringArray(warns))
 
 	var min_hp_req: float = float(tourney.get("min_hp", 0))
@@ -542,7 +554,7 @@ func _matches_boost_filter(p: Dictionary) -> bool:
 
 func _make_card_button(title: String, subtitle: String, badge_text: String, state_kind: String, disabled_flag: bool) -> Button:
 	var btn: Button = Button.new()
-	btn.custom_minimum_size = Vector2(0.0, 68.0)
+	btn.custom_minimum_size = Vector2(0.0, 66.0)
 	btn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	btn.alignment = HORIZONTAL_ALIGNMENT_LEFT
 	btn.add_theme_font_size_override("font_size", 14)
@@ -552,15 +564,15 @@ func _make_card_button(title: String, subtitle: String, badge_text: String, stat
 		btn.text = "%s   [%s]\n%s" % [title, badge_text, subtitle]
 
 	if state_kind == "equipped":
-		UITheme.style_button(btn, Color(0.09, 0.24, 0.17, 0.95), Color(0.24, 0.90, 0.52, 0.95), 9)
-		btn.add_theme_color_override("font_disabled_color", Color(0.55, 1.0, 0.72, 1.0))
+		BeamNG.style_btn_active(btn, BeamNG.ORANGE, 5)
+		btn.add_theme_color_override("font_disabled_color", Color.WHITE)
 	elif state_kind == "owned":
-		UITheme.style_button(btn, Color(0.11, 0.18, 0.29, 0.95), Color(0.32, 0.68, 1.0, 0.90), 9)
+		BeamNG.style_btn(btn, Color(0.11, 0.13, 0.17, 0.90), BeamNG.BORDER_BRIGHT, 5)
 	elif state_kind == "affordable":
-		UITheme.style_button(btn, Color(0.11, 0.14, 0.20, 0.95), Color(0.32, 0.44, 0.60, 0.85), 9)
+		BeamNG.style_btn(btn, BeamNG.BG_BTN, BeamNG.BORDER_SUBTLE, 5)
 	else:
-		UITheme.style_button(btn, Color(0.09, 0.10, 0.14, 0.80), Color(0.22, 0.24, 0.30, 0.45), 9)
-		btn.add_theme_color_override("font_disabled_color", Color(0.56, 0.60, 0.68, 0.85))
+		BeamNG.style_btn(btn, Color(0.06, 0.07, 0.09, 0.68), Color(1.0, 1.0, 1.0, 0.06), 5)
+		btn.add_theme_color_override("font_disabled_color", Color(0.46, 0.50, 0.56, 0.85))
 	btn.disabled = disabled_flag
 	return btn
 
@@ -583,13 +595,13 @@ func _rebuild_right_list(specs: Dictionary) -> void:
 				var fid: String = str(f_info["id"])
 				var fbtn: Button = Button.new()
 				fbtn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-				fbtn.custom_minimum_size = Vector2(0.0, 34.0)
+				fbtn.custom_minimum_size = Vector2(0.0, 32.0)
 				fbtn.add_theme_font_size_override("font_size", 12)
 				fbtn.text = str(f_info["label"])
 				if active_boost_filter == fid:
-					UITheme.style_accent_button(fbtn, Color(0.25, 0.85, 1.0, 1.0), 7)
+					BeamNG.style_btn_active(fbtn, BeamNG.ORANGE, 4)
 				else:
-					UITheme.style_button(fbtn, Color(0.10, 0.12, 0.18, 0.90), Color(0.24, 0.30, 0.40, 0.7), 7)
+					BeamNG.style_btn(fbtn, BeamNG.BG_BTN, BeamNG.BORDER_SUBTLE, 4)
 				fbtn.pressed.connect(_on_set_boost_filter.bind(fid))
 				fbar.add_child(fbtn)
 			content_vbox.add_child(fbar)
@@ -616,7 +628,8 @@ func _rebuild_right_list(specs: Dictionary) -> void:
 	elif active_tab == "tuning":
 		var plbl: Label = Label.new()
 		plbl.text = "Фарбування кузова (3D Clearcoat Лак):"
-		plbl.add_theme_font_size_override("font_size", 15)
+		plbl.add_theme_font_size_override("font_size", 14)
+		plbl.add_theme_color_override("font_color", BeamNG.TEXT_MUTED)
 		content_vbox.add_child(plbl)
 
 		var grid: GridContainer = GridContainer.new()
@@ -630,19 +643,19 @@ func _rebuild_right_list(specs: Dictionary) -> void:
 			var sw_col: Color = (cur_car["default_paint"] as Color) if i == 0 else (pr["color"] as Color)
 			var pbtn: Button = Button.new()
 			pbtn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-			pbtn.custom_minimum_size = Vector2(0.0, 38.0)
+			pbtn.custom_minimum_size = Vector2(0.0, 36.0)
 			var is_sel: bool = int(specs["paint_idx"]) == i
 			pbtn.text = ("✓ " + pname) if is_sel else pname
-			var bg_c: Color = Color(sw_col.r * 0.55 + 0.06, sw_col.g * 0.55 + 0.06, sw_col.b * 0.55 + 0.07, 0.96)
-			var br_c: Color = Color(1.0, 0.95, 0.55, 1.0) if is_sel else sw_col.lightened(0.28)
-			UITheme.style_button(pbtn, bg_c, br_c, 8)
+			var bg_c: Color = Color(sw_col.r * 0.48 + 0.06, sw_col.g * 0.48 + 0.06, sw_col.b * 0.48 + 0.07, 0.94)
+			var br_c: Color = BeamNG.ORANGE if is_sel else BeamNG.BORDER_SUBTLE
+			BeamNG.style_btn(pbtn, bg_c, br_c, 4)
 			pbtn.pressed.connect(_on_select_paint.bind(i))
 			grid.add_child(pbtn)
 		content_vbox.add_child(grid)
 
 		var lbl1: Label = Label.new()
 		lbl1.text = "Головна пара КПП: %.2f  (тяга зі старту <-> максималка)" % float(specs["final_drive"])
-		lbl1.add_theme_font_size_override("font_size", 14)
+		lbl1.add_theme_font_size_override("font_size", 13)
 		content_vbox.add_child(lbl1)
 		var fd_sl: HSlider = HSlider.new()
 		fd_sl.min_value = 2.50
@@ -655,7 +668,7 @@ func _rebuild_right_list(specs: Dictionary) -> void:
 
 		var lbl2: Label = Label.new()
 		lbl2.text = "Тиск у задніх шинах: %.1f PSI  (нижче = кращий зачіп)" % float(specs["tire_psi"])
-		lbl2.add_theme_font_size_override("font_size", 14)
+		lbl2.add_theme_font_size_override("font_size", 13)
 		content_vbox.add_child(lbl2)
 		var psi_sl: HSlider = HSlider.new()
 		psi_sl.min_value = 10.0
@@ -667,16 +680,16 @@ func _rebuild_right_list(specs: Dictionary) -> void:
 		content_vbox.add_child(psi_sl)
 
 		var rst_t: Button = Button.new()
-		rst_t.custom_minimum_size = Vector2(0.0, 44.0)
+		rst_t.custom_minimum_size = Vector2(0.0, 42.0)
 		rst_t.text = "Скинути налаштування на заводські"
-		UITheme.style_button(rst_t, Color(0.13, 0.16, 0.23, 0.94), Color(0.32, 0.44, 0.62, 0.85), 8)
+		BeamNG.style_btn(rst_t, BeamNG.BG_BTN, BeamNG.BORDER_BRIGHT, 5)
 		rst_t.pressed.connect(_on_reset_tuning)
 		content_vbox.add_child(rst_t)
 
 		var rst_all: Button = Button.new()
-		rst_all.custom_minimum_size = Vector2(0.0, 42.0)
+		rst_all.custom_minimum_size = Vector2(0.0, 40.0)
 		rst_all.text = "Скинути весь прогрес гри"
-		UITheme.style_button(rst_all, Color(0.24, 0.10, 0.11, 0.92), Color(0.72, 0.24, 0.24, 0.85), 8)
+		BeamNG.style_btn(rst_all, Color(0.22, 0.08, 0.08, 0.90), BeamNG.RED, 5)
 		rst_all.pressed.connect(_on_reset_all)
 		content_vbox.add_child(rst_all)
 
