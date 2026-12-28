@@ -22,6 +22,8 @@ var _xray_mat: ShaderMaterial
 var _highlight_mat: ShaderMaterial
 var _current_specs: Dictionary = {}
 var _xray_active: bool = false
+var _filler_root: Node3D = null
+static var _tex_cache: Dictionary = {}
 var _highlight_cat: String = ""
 
 var _parachute_canopy: Node3D = null
@@ -45,6 +47,7 @@ func build_car(specs: Dictionary) -> void:
 	spin_wheels.clear()
 	_nos_flames.clear()
 	_parachute_canopy = null
+	_filler_root = null
 	car_root = null
 
 	var model_path: String = str(specs.get("car_model", "res://models/cars/car_01_vaz_2107.glb"))
@@ -64,6 +67,16 @@ func build_car(specs: Dictionary) -> void:
 	_collect_meshes(body_node, shell_meshes)
 	_collect_meshes(glass_node, shell_meshes)
 	_collect_meshes(trim_node, shell_meshes)
+
+	# Двосторонні текстуровані матеріали + порожнеча кузова
+	var interior_node: Node = car_root.find_child("Interior", true, false)
+	var fx_list: Array[MeshInstance3D] = []
+	_collect_meshes(body_node, fx_list)
+	_collect_meshes(interior_node, fx_list)
+	_collect_meshes(trim_node, fx_list)
+	_collect_meshes(glass_node, fx_list)
+	_enhance_materials(fx_list)
+	_build_filler(body_node, str(specs.get("car_model", "")))
 
 	# Фарбуємо кузов, якщо обраний не заводський колір
 	if int(specs.get("paint_idx", 0)) > 0:
@@ -215,7 +228,7 @@ func _apply_custom_paint(col: Color) -> void:
 		if mi.mesh == null:
 			continue
 		for surf_i: int in range(mi.mesh.get_surface_count()):
-			var orig_mat: Material = mi.mesh.surface_get_material(surf_i)
+			var orig_mat: Material = mi.get_active_surface_material(surf_i)
 			if orig_mat is StandardMaterial3D:
 				var std_mat: StandardMaterial3D = orig_mat as StandardMaterial3D
 				var mname: String = std_mat.resource_name
@@ -254,6 +267,8 @@ func set_xray_mode(enabled: bool, highlight_category: String = "") -> void:
 			mi.material_override = _xray_mat if enabled else null
 
 	_update_internal_part_visibility(enabled, highlight_category)
+	if _filler_root != null and is_instance_valid(_filler_root):
+		_filler_root.visible = not enabled
 
 	for cat_key: Variant in part_nodes.keys():
 		var cat: String = str(cat_key)
@@ -381,3 +396,148 @@ func set_parachute_deployed(progress: float) -> void:
 	if _parachute_canopy.visible:
 		var s: float = clampf(progress, 0.05, 1.0)
 		_parachute_canopy.scale = Vector3(s, s, s)
+
+
+# ---------- Процедурні текстури (128x128, кеш, triplanar) ----------
+static func _noise_tex(key: String, lo: float, hi: float, freq: float) -> Texture2D:
+	if _tex_cache.has(key):
+		return _tex_cache[key] as Texture2D
+	var fn: FastNoiseLite = FastNoiseLite.new()
+	fn.noise_type = FastNoiseLite.TYPE_SIMPLEX_SMOOTH
+	fn.frequency = freq
+	fn.seed = key.hash() % 10000
+	var img: Image = fn.get_image(128, 128, false, false, false)
+	for y: int in range(128):
+		for x: int in range(128):
+			var v: float = img.get_pixel(x, y).r
+			var g: float = lerpf(lo, hi, v)
+			img.set_pixel(x, y, Color(g, g, g, 1.0))
+	var tex: ImageTexture = ImageTexture.create_from_image(img)
+	_tex_cache[key] = tex
+	return tex
+
+static func _carbon_tex() -> Texture2D:
+	if _tex_cache.has("carbon"):
+		return _tex_cache["carbon"] as Texture2D
+	var img: Image = Image.create(128, 128, false, Image.FORMAT_RGB8)
+	for y: int in range(128):
+		for x: int in range(128):
+			var cx: int = ((x + y) / 8) % 2
+			var cy: int = ((x - y + 128) / 8) % 2
+			var g: float = 0.30 if (cx + cy) % 2 == 0 else 0.62
+			img.set_pixel(x, y, Color(g, g, g, 1.0))
+	var tex: ImageTexture = ImageTexture.create_from_image(img)
+	_tex_cache["carbon"] = tex
+	return tex
+
+func _style_material(m: StandardMaterial3D) -> void:
+	var n: String = m.resource_name
+	m.cull_mode = BaseMaterial3D.CULL_DISABLED
+	m.uv1_triplanar = true
+	if n.begins_with("paint_"):
+		m.clearcoat_enabled = true
+		m.clearcoat = 0.7
+		m.clearcoat_roughness = 0.15
+		m.uv1_scale = Vector3(1.5, 1.5, 1.5)
+		var t: Texture2D = _noise_tex("paint", 0.88, 1.0, 0.12)
+		m.albedo_texture = t
+		m.roughness_texture = t
+	elif n == "carbon":
+		m.uv1_scale = Vector3(2.0, 2.0, 2.0)
+		m.albedo_texture = _carbon_tex()
+	elif n == "rubber_tire":
+		m.roughness = 0.95
+		m.uv1_scale = Vector3(3.0, 3.0, 3.0)
+		m.albedo_texture = _noise_tex("rubber", 0.6, 1.0, 0.35)
+	elif n == "interior_dark" or n.begins_with("seat_"):
+		m.roughness = 0.9
+		m.uv1_scale = Vector3(3.0, 3.0, 3.0)
+		m.albedo_texture = _noise_tex("interior", 0.65, 1.0, 0.3)
+	elif n == "chassis_steel" or n == "dark_trim" or n == "cast_alu":
+		m.uv1_scale = Vector3(2.0, 2.0, 2.0)
+		m.albedo_texture = _noise_tex("metal", 0.75, 1.0, 0.2)
+	elif n == "glass_tint":
+		m.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+		var c: Color = m.albedo_color
+		m.albedo_color = Color(c.r * 0.45, c.g * 0.45, c.b * 0.45, 0.72)
+		m.roughness = 0.06
+		m.uv1_triplanar = false
+
+func _enhance_materials(meshes: Array[MeshInstance3D]) -> void:
+	var done: Dictionary = {}
+	for mi: MeshInstance3D in meshes:
+		if mi.mesh == null:
+			continue
+		for i: int in range(mi.mesh.get_surface_count()):
+			var src: Material = mi.mesh.surface_get_material(i)
+			if not (src is StandardMaterial3D):
+				continue
+			var dup: StandardMaterial3D = null
+			if done.has(src):
+				dup = done[src] as StandardMaterial3D
+			else:
+				dup = (src as StandardMaterial3D).duplicate() as StandardMaterial3D
+				if dup == null:
+					continue
+				dup.resource_name = (src as StandardMaterial3D).resource_name
+				_style_material(dup)
+				done[src] = dup
+			mi.set_surface_override_material(i, dup)
+
+# ---------- Темний «наповнювач» кузова ----------
+func _mesh_aabb_in_root(mi: MeshInstance3D) -> AABB:
+	var xf: Transform3D = Transform3D.IDENTITY
+	var n: Node = mi
+	while n != null and n != car_root:
+		if n is Node3D:
+			xf = (n as Node3D).transform * xf
+		n = n.get_parent()
+	return xf * mi.get_aabb()
+
+func _add_filler_box(pos: Vector3, size: Vector3, mat: StandardMaterial3D) -> void:
+	var bm: BoxMesh = BoxMesh.new()
+	bm.size = size
+	var mi: MeshInstance3D = MeshInstance3D.new()
+	mi.mesh = bm
+	mi.material_override = mat
+	mi.position = pos
+	_filler_root.add_child(mi)
+
+func _build_filler(body_node: Node, model_path: String) -> void:
+	var meshes: Array[MeshInstance3D] = []
+	_collect_meshes(body_node, meshes)
+	if meshes.is_empty():
+		return
+	var bb: AABB = _mesh_aabb_in_root(meshes[0])
+	for k: int in range(1, meshes.size()):
+		bb = bb.merge(_mesh_aabb_in_root(meshes[k]))
+	_filler_root = Node3D.new()
+	_filler_root.name = "BodyFiller"
+	car_root.add_child(_filler_root)
+	var mat: StandardMaterial3D = StandardMaterial3D.new()
+	mat.albedo_color = Color(0.07, 0.07, 0.08)
+	mat.roughness = 0.92
+	mat.cull_mode = BaseMaterial3D.CULL_DISABLED
+	mat.uv1_triplanar = true
+	mat.albedo_texture = _noise_tex("interior", 0.65, 1.0, 0.3)
+	var minp: Vector3 = bb.position
+	var maxp: Vector3 = bb.position + bb.size
+	var cz: float = (minp.z + maxp.z) * 0.5
+	var floor_y: float = minp.y + 0.2
+	if model_path.contains("top_fuel"):
+		_add_filler_box(Vector3(0.0, 0.18, cz * 0.8), Vector3(0.35, 0.04, bb.size.z * 0.7), mat)
+		return
+	var w: float = bb.size.x
+	_add_filler_box(Vector3(0.0, floor_y, cz), Vector3(w * 0.8, 0.05, bb.size.z * 0.85), mat)
+	var eng: Node3D = _find_mount("Mount_Engine")
+	if eng != null:
+		var fz: float = eng.position.z - 0.65
+		_add_filler_box(Vector3(0.0, floor_y + 0.4, fz), Vector3(w * 0.8, 0.75, 0.04), mat)
+	for wn: String in ["Mount_Wheel_FL", "Mount_Wheel_FR", "Mount_Wheel_RL", "Mount_Wheel_RR"]:
+		var wm: Node3D = _find_mount(wn)
+		if wm == null:
+			continue
+		var sx: float = 1.0 if wm.position.x > 0.0 else -1.0
+		var wx: float = wm.position.x - sx * 0.3
+		_add_filler_box(Vector3(wx, wm.position.y + 0.1, wm.position.z), Vector3(0.04, 0.75, 0.9), mat)
+	_add_filler_box(Vector3(0.0, floor_y + 0.22, minp.z + bb.size.z * 0.12), Vector3(w * 0.75, 0.4, bb.size.z * 0.2), mat)
