@@ -2,7 +2,7 @@ extends Node3D
 
 const GameData = preload("res://scripts/game_data.gd")
 const UITheme = preload("res://scripts/ui_theme.gd")
-const RACE_DISTANCE_M: float = 400.0
+const BRAKE_ZONE_M: float = 350.0
 const GRAVITY: float = 9.81
 const AIR_DENSITY: float = 1.225
 const PHYSICS_SUBSTEPS: int = 4
@@ -17,6 +17,7 @@ const PHYSICS_SUBSTEPS: int = 4
 @onready var info_lbl: Label = $HUD/Root/TelemetryBg/TeleHBox/InfoLabel
 @onready var status_lbl: Label = $HUD/Root/StatusLabel
 @onready var progress_bg: Panel = $HUD/Root/ProgressBg
+@onready var finish_tag_lbl: Label = $HUD/Root/ProgressBg/FinishTag
 @onready var player_dot: ColorRect = $HUD/Root/ProgressBg/PlayerDot
 @onready var bot_dot: ColorRect = $HUD/Root/ProgressBg/BotDot
 
@@ -48,6 +49,13 @@ const PHYSICS_SUBSTEPS: int = 4
 var specs: Dictionary = {}
 var tourney: Dictionary = {}
 var gear_ratios: Array[float] = []
+var race_distance_m: float = 500.0
+var dist_label: String = "500 м"
+var is_free_run: bool = true
+var cur_round: int = 1
+var total_rounds: int = 1
+var round_banner: String = "ВІЛЬНИЙ ЗАЇЗД"
+var next_action_mode: String = "free_retry"
 
 var p_speed: float = 0.0
 var p_accel: float = 0.0
@@ -93,6 +101,22 @@ var smoke_right: CPUParticles3D = null
 func _ready() -> void:
 	specs = GameManager.compile_specs()
 	tourney = GameManager.get_selected_tournament()
+	race_distance_m = maxf(100.0, GameManager.selected_distance_m)
+	dist_label = GameData.format_distance_label(race_distance_m)
+	finish_tag_lbl.text = dist_label
+
+	var tid: String = str(tourney["id"])
+	is_free_run = (tid == "free" or int(tourney.get("rounds", 1)) <= 1)
+	total_rounds = clampi(int(tourney.get("rounds", 1)), 1, 10)
+	cur_round = 1 if is_free_run else clampi(GameManager.tournament_round, 1, total_rounds)
+	if is_free_run:
+		round_banner = "ВІЛЬНИЙ ЗАЇЗД"
+	elif cur_round >= total_rounds:
+		round_banner = "ФІНАЛ %d/%d" % [cur_round, total_rounds]
+	else:
+		round_banner = "РАУНД %d/%d" % [cur_round, total_rounds]
+
+	cam.far = maxf(1600.0, race_distance_m + BRAKE_ZONE_M + 600.0)
 
 	_apply_hud_theme()
 	_build_3d_drag_strip()
@@ -115,13 +139,13 @@ func _ready() -> void:
 	shift_up_btn.pressed.connect(_on_shift_up)
 	shift_down_btn.pressed.connect(_on_shift_down)
 	cam_mode_btn.pressed.connect(_on_cycle_camera)
-	restart_btn.pressed.connect(_on_restart)
+	restart_btn.pressed.connect(_on_primary_finish_action)
 	garage_btn.pressed.connect(_on_go_garage)
 	top_garage_btn.pressed.connect(_on_go_garage)
 
 	finish_actions.visible = false
 	_update_nos_btn_visual()
-	status_lbl.text = "ТРИМАЙ ЗЧЕПЛЕННЯ + ГАЗ (2-STEP LAUNCH)!"
+	status_lbl.text = "%s (%s)\nТРИМАЙ ЗЧЕПЛЕННЯ + ГАЗ (2-STEP LAUNCH)!" % [round_banner, dist_label]
 
 func _apply_hud_theme() -> void:
 	var panel_bg: Color = Color(0.05, 0.07, 0.11, 0.88)
@@ -174,10 +198,20 @@ func _update_nos_btn_visual() -> void:
 		nos_btn.text = "NOS\nВИМК"
 		UITheme.style_accent_button(nos_btn, Color(0.16, 0.68, 1.0, 1.0), 14)
 
-func _on_restart() -> void:
+func _on_primary_finish_action() -> void:
+	if next_action_mode == "next_round":
+		get_tree().reload_current_scene()
+		return
+	if next_action_mode == "reenter_tourney":
+		if GameManager.start_selected_tournament():
+			get_tree().reload_current_scene()
+		return
 	get_tree().reload_current_scene()
 
 func _on_go_garage() -> void:
+	# Якщо гравець виходить достроково посеред турніру — внесок згорає, виплата $0
+	if GameManager.tournament_fee_paid:
+		GameManager.forfeit_or_lose_tournament()
 	get_tree().change_scene_to_file("res://scenes/garage_3d.tscn")
 
 func _setup_bot() -> void:
@@ -185,12 +219,20 @@ func _setup_bot() -> void:
 	var max_h: float = float(tourney.get("max_hp", 99999))
 	var player_hp: float = float(specs["hp"])
 	var bot_mult: float = float(tourney.get("bot_hp_mult", 0.98))
-	var raw_bot_hp: float = player_hp * bot_mult * randf_range(0.96, 1.02)
-	if max_h < 90000.0:
-		var floor_hp: float = maxf(min_h, minf(max_h * 0.86, raw_bot_hp))
-		b_hp = clampf(floor_hp, maxf(65.0, min_h), max_h)
+
+	if is_free_run:
+		b_hp = maxf(70.0, player_hp * bot_mult * randf_range(0.95, 1.01))
 	else:
-		b_hp = maxf(maxf(75.0, min_h), raw_bot_hp)
+		# Плавне зростання потужності суперників від 1-го раунду до ФІНАЛУ суворо всередині [min_hp, max_hp]
+		var round_t: float = 1.0 if total_rounds <= 1 else float(cur_round - 1) / float(total_rounds - 1)
+		if max_h < 90000.0:
+			var low_anchor: float = maxf(maxf(70.0, min_h), minf(max_h * 0.76, player_hp * 0.88))
+			var high_anchor: float = clampf(maxf(player_hp * bot_mult, min_h + (max_h - min_h) * 0.92), low_anchor, max_h)
+			var target_hp: float = lerpf(low_anchor, high_anchor, round_t) * randf_range(0.985, 1.015)
+			b_hp = clampf(target_hp, maxf(65.0, min_h), max_h)
+		else:
+			var unlim_mult: float = lerpf(0.90, 1.04, round_t) * bot_mult
+			b_hp = maxf(maxf(75.0, min_h), player_hp * unlim_mult * randf_range(0.98, 1.02))
 
 	# Обираємо 3D-кузов бота, що відповідає його класу потужності
 	var candidates: Array = []
@@ -272,16 +314,21 @@ func _set_smoke(active: bool) -> void:
 		smoke_right.emitting = active
 
 func _build_3d_drag_strip() -> void:
+	var start_back: float = 40.0
+	var strip_end: float = race_distance_m + BRAKE_ZONE_M
+	var total_len: float = strip_end + start_back
+	var center_z: float = (strip_end - start_back) * 0.5
+
 	var asphalt_mat: StandardMaterial3D = StandardMaterial3D.new()
 	asphalt_mat.albedo_color = Color(0.11, 0.115, 0.13)
 	asphalt_mat.roughness = 0.78
-	_add_box_mesh(Vector3(0.0, -0.05, 340.0), Vector3(16.0, 0.1, 760.0), asphalt_mat)
+	_add_box_mesh(Vector3(0.0, -0.05, center_z), Vector3(16.0, 0.1, total_len), asphalt_mat)
 
 	var ground_mat: StandardMaterial3D = StandardMaterial3D.new()
 	ground_mat.albedo_color = Color(0.14, 0.17, 0.12)
 	ground_mat.roughness = 0.95
-	_add_box_mesh(Vector3(-42.0, -0.10, 340.0), Vector3(68.0, 0.1, 780.0), ground_mat)
-	_add_box_mesh(Vector3(42.0, -0.10, 340.0), Vector3(68.0, 0.1, 780.0), ground_mat)
+	_add_box_mesh(Vector3(-42.0, -0.10, center_z), Vector3(68.0, 0.1, total_len + 20.0), ground_mat)
+	_add_box_mesh(Vector3(42.0, -0.10, center_z), Vector3(68.0, 0.1, total_len + 20.0), ground_mat)
 
 	var yellow_mat: StandardMaterial3D = StandardMaterial3D.new()
 	yellow_mat.albedo_color = Color(0.92, 0.76, 0.14)
@@ -291,15 +338,15 @@ func _build_3d_drag_strip() -> void:
 	wall_mat.albedo_color = Color(0.52, 0.54, 0.58)
 	wall_mat.roughness = 0.85
 
-	_add_box_mesh(Vector3(0.0, 0.01, 340.0), Vector3(0.22, 0.02, 740.0), yellow_mat)
-	_add_box_mesh(Vector3(-6.8, 0.01, 340.0), Vector3(0.20, 0.02, 740.0), white_mat)
-	_add_box_mesh(Vector3(6.8, 0.01, 340.0), Vector3(0.20, 0.02, 740.0), white_mat)
+	_add_box_mesh(Vector3(0.0, 0.01, center_z), Vector3(0.22, 0.02, total_len - 10.0), yellow_mat)
+	_add_box_mesh(Vector3(-6.8, 0.01, center_z), Vector3(0.20, 0.02, total_len - 10.0), white_mat)
+	_add_box_mesh(Vector3(6.8, 0.01, center_z), Vector3(0.20, 0.02, total_len - 10.0), white_mat)
 
 	_add_box_mesh(Vector3(0.0, 0.015, 0.0), Vector3(13.6, 0.02, 0.45), white_mat)
-	_add_box_mesh(Vector3(0.0, 0.015, RACE_DISTANCE_M), Vector3(13.6, 0.02, 1.4), white_mat)
+	_add_box_mesh(Vector3(0.0, 0.015, race_distance_m), Vector3(13.6, 0.02, 1.5), white_mat)
 
-	_add_box_mesh(Vector3(-8.4, 0.55, 340.0), Vector3(0.7, 1.1, 760.0), wall_mat)
-	_add_box_mesh(Vector3(8.4, 0.55, 340.0), Vector3(0.7, 1.1, 760.0), wall_mat)
+	_add_box_mesh(Vector3(-8.4, 0.55, center_z), Vector3(0.7, 1.1, total_len), wall_mat)
+	_add_box_mesh(Vector3(8.4, 0.55, center_z), Vector3(0.7, 1.1, total_len), wall_mat)
 
 	var pole_mat: StandardMaterial3D = StandardMaterial3D.new()
 	pole_mat.albedo_color = Color(0.24, 0.26, 0.30)
@@ -312,22 +359,77 @@ func _build_3d_drag_strip() -> void:
 	var red_mat: StandardMaterial3D = StandardMaterial3D.new()
 	red_mat.albedo_color = Color(0.88, 0.14, 0.10)
 
-	var pole_sides: Array[float] = [-9.2, 9.2]
-	for m: int in range(0, 650, 50):
-		var z: float = float(m)
-		for side: float in pole_sides:
-			_add_box_mesh(Vector3(side, 4.5, z), Vector3(0.28, 9.0, 0.28), pole_mat)
-			_add_box_mesh(Vector3(side * 0.82, 8.8, z), Vector3(3.2, 0.22, 0.55), lamp_mat)
-		if m > 0 and m <= 400 and m % 100 == 0:
-			_add_box_mesh(Vector3(0.0, 6.6, z), Vector3(18.6, 0.85, 0.35), red_mat if m == 400 else pole_mat)
-			var lbl3d: Label3D = Label3D.new()
-			lbl3d.text = "ФІНІШ 400м" if m == 400 else "%d м" % m
-			lbl3d.pixel_size = 0.018
-			lbl3d.font_size = 48
-			lbl3d.billboard = BaseMaterial3D.BILLBOARD_DISABLED
-			lbl3d.rotation_degrees = Vector3(0.0, 180.0, 0.0)
-			lbl3d.position = Vector3(0.0, 6.6, z - 0.22)
-			track_root.add_child(lbl3d)
+	# MultiMesh для ліхтарних стовпів (всього 2 draw calls навіть на трасі 2 км!)
+	var pole_step: int = 80 if race_distance_m >= 1000.0 else 50
+	var pole_z_list: Array[float] = []
+	var cur_pz: int = 0
+	var max_pz: int = int(strip_end) - 30
+	while cur_pz <= max_pz:
+		pole_z_list.append(float(cur_pz))
+		cur_pz += pole_step
+
+	var pole_count: int = pole_z_list.size() * 2
+	if pole_count > 0:
+		var pole_box: BoxMesh = BoxMesh.new()
+		pole_box.size = Vector3(0.28, 9.0, 0.28)
+		pole_box.material = pole_mat
+		var mm_poles: MultiMesh = MultiMesh.new()
+		mm_poles.transform_format = MultiMesh.TRANSFORM_3D
+		mm_poles.mesh = pole_box
+		mm_poles.instance_count = pole_count
+
+		var lamp_box: BoxMesh = BoxMesh.new()
+		lamp_box.size = Vector3(3.2, 0.22, 0.55)
+		lamp_box.material = lamp_mat
+		var mm_lamps: MultiMesh = MultiMesh.new()
+		mm_lamps.transform_format = MultiMesh.TRANSFORM_3D
+		mm_lamps.mesh = lamp_box
+		mm_lamps.instance_count = pole_count
+
+		var idx_m: int = 0
+		var pole_sides: Array[float] = [-9.2, 9.2]
+		for pz_val: float in pole_z_list:
+			for side: float in pole_sides:
+				mm_poles.set_instance_transform(idx_m, Transform3D(Basis.IDENTITY, Vector3(side, 4.5, pz_val)))
+				mm_lamps.set_instance_transform(idx_m, Transform3D(Basis.IDENTITY, Vector3(side * 0.82, 8.8, pz_val)))
+				idx_m += 1
+
+		var mmi_p: MultiMeshInstance3D = MultiMeshInstance3D.new()
+		mmi_p.multimesh = mm_poles
+		track_root.add_child(mmi_p)
+
+		var mmi_l: MultiMeshInstance3D = MultiMeshInstance3D.new()
+		mmi_l.multimesh = mm_lamps
+		track_root.add_child(mmi_l)
+
+	# Арки дистанції (рідкий крок під обрану довжину + обов'язкова фінішна арка)
+	var gate_step: int = 50
+	if race_distance_m >= 2000.0:
+		gate_step = 500
+	elif race_distance_m >= 1000.0:
+		gate_step = 250
+	elif race_distance_m >= 500.0:
+		gate_step = 100
+
+	var finish_i: int = int(round(race_distance_m))
+	var gm: int = gate_step
+	while gm <= finish_i:
+		var is_fin: bool = (gm == finish_i)
+		_spawn_distance_arch(float(gm), is_fin, red_mat if is_fin else pole_mat)
+		gm += gate_step
+	if finish_i % gate_step != 0:
+		_spawn_distance_arch(race_distance_m, true, red_mat)
+
+func _spawn_distance_arch(z: float, is_finish: bool, arch_mat: Material) -> void:
+	_add_box_mesh(Vector3(0.0, 6.6, z), Vector3(18.6, 0.85, 0.35), arch_mat)
+	var lbl3d: Label3D = Label3D.new()
+	lbl3d.text = ("ФІНІШ %s" % dist_label) if is_finish else ("%d м" % int(round(z)))
+	lbl3d.pixel_size = 0.018
+	lbl3d.font_size = 48
+	lbl3d.billboard = BaseMaterial3D.BILLBOARD_DISABLED
+	lbl3d.rotation_degrees = Vector3(0.0, 180.0, 0.0)
+	lbl3d.position = Vector3(0.0, 6.6, z - 0.22)
+	track_root.add_child(lbl3d)
 
 func _add_box_mesh(pos: Vector3, sz: Vector3, mat: Material) -> void:
 	var mi: MeshInstance3D = MeshInstance3D.new()
@@ -650,7 +752,7 @@ func _substep_player(dt: float) -> void:
 	if p_time_0_100 == 0.0 and p_speed * 3.6 >= 100.0:
 		p_time_0_100 = race_time
 
-	if player_car.position.z >= RACE_DISTANCE_M:
+	if player_car.position.z >= race_distance_m:
 		_finish_player()
 
 func _substep_bot(dt: float) -> void:
@@ -673,7 +775,7 @@ func _substep_bot(dt: float) -> void:
 	b_speed = maxf(0.0, b_speed + acc_b * dt)
 	bot_car.position.z += b_speed * dt
 	bot_car.spin_wheels_step(b_speed, 0.0, dt)
-	if bot_car.position.z >= RACE_DISTANCE_M:
+	if bot_car.position.z >= race_distance_m:
 		b_finished = true
 		b_finish_time = race_time
 
@@ -736,28 +838,65 @@ func _finish_player() -> void:
 	GameManager.record_best_time(p_finish_time)
 
 	var won: bool = (not b_finished) or (p_finish_time <= b_finish_time)
-	var prize: int = int(tourney["win_prize"]) if won else int(tourney["lose_prize"])
-	GameManager.add_money(prize)
-
 	var t100_s: String = ("%.2f с" % p_time_0_100) if p_time_0_100 > 0.0 else "--"
-	status_lbl.text = "%s (+$%d)\n400м: %.2f с | Вихід: %.0f км/год | 0-100: %s" % [
-		"ПЕРЕМОГА!" if won else "ПОРАЗКА", prize, p_finish_time, p_trap_kmh, t100_s
-	]
+	var tele_line: String = "%s: %.2f с | Вихід: %.0f км/год | 0-100: %s" % [dist_label, p_finish_time, p_trap_kmh, t100_s]
+
+	if is_free_run:
+		GameManager.forfeit_or_lose_tournament()
+		next_action_mode = "free_retry"
+		restart_btn.visible = true
+		restart_btn.disabled = false
+		restart_btn.text = "ЩЕ РАЗ ($0)"
+		garage_btn.text = "В ГАРАЖ"
+		var res_free: String = "ФІНІШ ПЕРШИМ! ($0 — Тренування)" if won else "ПОРАЗКА ($0 — Тренування)"
+		status_lbl.text = "%s\n%s" % [res_free, tele_line]
+	elif won:
+		if cur_round < total_rounds:
+			# Проміжний раунд виграно: гроші НЕ видаються, перехід до наступного суперника без внеску
+			GameManager.advance_tournament_round()
+			next_action_mode = "next_round"
+			restart_btn.visible = true
+			restart_btn.disabled = false
+			restart_btn.text = "Наступний суперник ->"
+			garage_btn.text = "Знятися (в гараж)"
+			status_lbl.text = "РАУНД %d/%d ПРОЙДЕНО!\n%s" % [cur_round, total_rounds, tele_line]
+		else:
+			# Перемога у ФІНАЛІ турніру!
+			var full_prize: int = GameManager.complete_tournament_victory()
+			var fee_again: int = int(tourney.get("entry_fee", 0))
+			next_action_mode = "reenter_tourney"
+			restart_btn.visible = true
+			restart_btn.disabled = GameManager.money < fee_again
+			restart_btn.text = "Знову в турнір (-$%d)" % fee_again
+			garage_btn.text = "В ГАРАЖ"
+			status_lbl.text = "ТУРНІР ВИГРАНО! +$%d\n%s" % [full_prize, tele_line]
+	else:
+		# Поразка в будь-якому раунді: виліт, $0, внесок згорів
+		GameManager.forfeit_or_lose_tournament()
+		var fee_retry: int = int(tourney.get("entry_fee", 0))
+		next_action_mode = "reenter_tourney"
+		restart_btn.visible = fee_retry > 0 and GameManager.money >= fee_retry
+		restart_btn.disabled = GameManager.money < fee_retry
+		restart_btn.text = "Нова спроба (-$%d)" % fee_retry
+		garage_btn.text = "В ГАРАЖ"
+		status_lbl.text = "ВИБУВАННЯ (%s) — $0, ВНЕСОК ЗГОРІВ\n%s" % [round_banner, tele_line]
+
+	top_garage_btn.text = "< ЗНЯТИСЯ" if GameManager.tournament_fee_paid else "< ГАРАЖ"
 	finish_actions.visible = true
 
 func _update_ui() -> void:
 	var kmh: int = int(p_speed * 3.6)
-	var p_dist: float = clampf(player_car.position.z, 0.0, RACE_DISTANCE_M)
-	var b_dist: float = clampf(bot_car.position.z, 0.0, RACE_DISTANCE_M)
+	var p_dist: float = clampf(player_car.position.z, 0.0, race_distance_m)
+	var b_dist: float = clampf(bot_car.position.z, 0.0, race_distance_m)
 
 	gear_big_lbl.text = "%d" % p_gear
-	info_lbl.text = "%d км/год  (%.0f Нм)\nДистанція: %d / 400 м\nЧас: %.2f с  (Суперник: %.0f к.с.)" % [
-		kmh, p_torque_nm, int(p_dist), race_time, b_hp
+	info_lbl.text = "[%s]  %d км/год (%.0f Нм)\nДистанція: %d / %d м\nЧас: %.2f с  (Суперник: %.0f к.с.)" % [
+		round_banner, kmh, p_torque_nm, int(p_dist), int(race_distance_m), race_time, b_hp
 	]
 
 	var track_px: float = maxf(120.0, progress_bg.size.x - 96.0)
-	player_dot.position.x = 38.0 + (p_dist / RACE_DISTANCE_M) * track_px
-	bot_dot.position.x = 38.0 + (b_dist / RACE_DISTANCE_M) * track_px
+	player_dot.position.x = 38.0 + (p_dist / race_distance_m) * track_px
+	bot_dot.position.x = 38.0 + (b_dist / race_distance_m) * track_px
 
 	tach_lbl.text = "RPM: %d / %d" % [int(p_rpm), int(float(specs["redline"]))]
 	boost_lbl.text = "BOOST: %.2f Bar" % p_boost

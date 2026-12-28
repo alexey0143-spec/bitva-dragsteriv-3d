@@ -47,10 +47,12 @@ var active_tab: String = "parts"
 var active_part_cat: String = "engine"
 var xray_enabled: bool = false
 var active_boost_filter: String = "all"
+var dist_buttons: Array[Button] = []
 
 func _ready() -> void:
 	sub_bar.columns = 5
 	_build_3d_showroom_props()
+	_build_distance_selector()
 	_apply_static_ui_theme()
 
 	xray_btn.pressed.connect(_on_toggle_xray)
@@ -66,6 +68,45 @@ func _ready() -> void:
 
 	_build_category_buttons()
 	_refresh_all(true)
+
+func _build_distance_selector() -> void:
+	var row: HBoxContainer = HBoxContainer.new()
+	row.add_theme_constant_override("separation", 6)
+	var cap: Label = Label.new()
+	cap.text = "Дистанція:"
+	cap.add_theme_font_size_override("font_size", 14)
+	cap.add_theme_color_override("font_color", Color(0.75, 0.85, 0.96, 1.0))
+	row.add_child(cap)
+	dist_buttons.clear()
+	for d_var: Variant in GameData.RACE_DISTANCES:
+		if d_var is Dictionary:
+			var dd: Dictionary = d_var as Dictionary
+			var dm: float = float(dd["meters"])
+			var dbtn: Button = Button.new()
+			dbtn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+			dbtn.custom_minimum_size = Vector2(0.0, 32.0)
+			dbtn.add_theme_font_size_override("font_size", 14)
+			dbtn.text = str(dd["label"])
+			dbtn.pressed.connect(_on_select_distance.bind(dm))
+			row.add_child(dbtn)
+			dist_buttons.append(dbtn)
+	left_bottom.add_child(row)
+	left_bottom.move_child(row, 1)
+
+func _on_select_distance(dist_m: float) -> void:
+	GameManager.set_selected_distance(dist_m)
+	_refresh_all(false)
+
+func _refresh_distance_buttons() -> void:
+	var cur_d: float = GameManager.selected_distance_m
+	for i: int in range(dist_buttons.size()):
+		var dd: Dictionary = GameData.RACE_DISTANCES[i] as Dictionary
+		var dm: float = float(dd["meters"])
+		var b: Button = dist_buttons[i]
+		if is_equal_approx(cur_d, dm):
+			UITheme.style_accent_button(b, Color(0.24, 0.88, 1.0, 1.0), 7)
+		else:
+			UITheme.style_button(b, Color(0.09, 0.12, 0.18, 0.92), Color(0.24, 0.32, 0.44, 0.78), 7)
 
 func _build_3d_showroom_props() -> void:
 	var pillar_mat: StandardMaterial3D = StandardMaterial3D.new()
@@ -145,6 +186,9 @@ func _on_zoom_out() -> void:
 	orbit_dist = clampf(orbit_dist + 0.7, 1.35, 9.5)
 
 func _on_start_race() -> void:
+	if not GameManager.start_selected_tournament():
+		_refresh_all(false)
+		return
 	get_tree().change_scene_to_file("res://scenes/race_3d.tscn")
 
 func _build_category_buttons() -> void:
@@ -328,11 +372,13 @@ func _refresh_all(rebuild_3d: bool) -> void:
 		elif GameManager.current_car_id == "top_fuel":
 			orbit_dist = 7.8
 
+	var dist_lbl: String = GameData.format_distance_label(GameManager.selected_distance_m)
 	tier_badge.text = "[ ТИР %d ]" % int(specs["tier"])
 	car_title_lbl.text = "%s (%.1fL)" % [str(specs["car_name"]), float(specs["disp_l"])]
-	tourney_badge.text = str(tourney["name"])
+	tourney_badge.text = "%s • %s" % [str(tourney["name"]), dist_lbl]
 	money_lbl.text = "$%d" % GameManager.money
 	_update_xray_btn_style()
+	_refresh_distance_buttons()
 
 	var cur_hp: float = float(specs["hp"])
 	hp_bar.value = clampf(cur_hp, 50.0, 2500.0)
@@ -343,7 +389,7 @@ func _refresh_all(rebuild_3d: bool) -> void:
 	var best_s: String = ("%.2f с" % best_t) if best_t > 0.0 else "--"
 	var nos_s: String = ("+%.0f" % nos_hp) if nos_hp > 0.0 else "немає"
 	var peak_tq: float = float(specs["peak_na_torque_nm"]) * (1.0 + float(specs["boost_max"]) * float(specs["boost_eff"]))
-	stats_lbl.text = "%.0f к.с. (%.0f Нм, NOS: %s)  |  Вага: %.0f кг  |  Зачіп: %.2fx\nНаддув: %.1f / %.1f Bar  |  Відсічка: %.0f RPM  |  КПП: %d-ст.  |  Рекорд: %s" % [
+	stats_lbl.text = "%.0f к.с. (%.0f Нм, NOS: %s)  |  Вага: %.0f кг  |  Зачіп: %.2fx\nНаддув: %.1f / %.1f Bar  |  Відсічка: %.0f RPM  |  КПП: %d-ст.  |  Рекорд (%s): %s" % [
 		cur_hp,
 		peak_tq,
 		nos_s,
@@ -353,6 +399,7 @@ func _refresh_all(rebuild_3d: bool) -> void:
 		float(specs["max_safe_boost"]),
 		float(specs["redline"]),
 		int(specs["gears"]),
+		dist_lbl,
 		best_s
 	]
 
@@ -366,15 +413,27 @@ func _refresh_all(rebuild_3d: bool) -> void:
 
 	var min_hp_req: float = float(tourney.get("min_hp", 0))
 	var max_hp_req: float = float(tourney.get("max_hp", 99999))
+	var tid_cur: String = str(tourney["id"])
+	var fee_req: int = int(tourney.get("entry_fee", 0))
+	var rnds_total: int = int(tourney.get("rounds", 1))
+	var already_paid: bool = GameManager.tournament_fee_paid and GameManager.active_tournament_id == tid_cur
 	if cur_hp < min_hp_req:
 		race_btn.disabled = true
 		race_btn.text = "МІНІМУМ %d к.с. ДЛЯ ЦЬОГО ТУРНІРУ!" % int(min_hp_req)
 	elif cur_hp > max_hp_req:
 		race_btn.disabled = true
 		race_btn.text = "ЛІМІТ %d к.с. ПЕРЕВИЩЕНО!" % int(max_hp_req)
+	elif fee_req > 0 and not already_paid and GameManager.money < fee_req:
+		race_btn.disabled = true
+		race_btn.text = "НЕДОСТАТНЬО КОШТІВ (Внесок: $%d)" % fee_req
 	else:
 		race_btn.disabled = false
-		race_btn.text = "НА СТАРТ 400М  •  %s  ->" % str(tourney["name"])
+		if tid_cur == "free":
+			race_btn.text = "НА СТАРТ (%s)  •  Вільний заїзд ($0)  ->" % dist_lbl
+		elif already_paid:
+			race_btn.text = "ПРОДОВЖИТИ ТУРНІР (%s)  •  Раунд %d/%d  ->" % [dist_lbl, GameManager.tournament_round, rnds_total]
+		else:
+			race_btn.text = "УВІЙТИ В ТУРНІР (%s)  •  Внесок $%d (%d суперн.)  ->" % [dist_lbl, fee_req, rnds_total]
 
 	_rebuild_right_list(specs)
 
@@ -417,6 +476,8 @@ func _on_select_car(cid: String) -> void:
 	_refresh_all(true)
 
 func _on_select_tourney(tid: String) -> void:
+	if GameManager.selected_tournament_id != tid:
+		GameManager.forfeit_or_lose_tournament()
 	GameManager.selected_tournament_id = tid
 	GameManager.save_game()
 	_refresh_all(false)
@@ -593,7 +654,7 @@ func _rebuild_right_list(specs: Dictionary) -> void:
 			btn.pressed.connect(_on_select_car.bind(cid))
 			content_vbox.add_child(btn)
 
-	elif active_tab == "tourneys":
+	if active_tab == "tourneys":
 		var cur_hp_val: float = float(specs["hp"])
 		for t_var: Variant in GameData.TOURNAMENTS:
 			var t: Dictionary = t_var as Dictionary
@@ -601,12 +662,20 @@ func _rebuild_right_list(specs: Dictionary) -> void:
 			var sel: bool = (tid == GameManager.selected_tournament_id)
 			var min_h: int = int(t.get("min_hp", 0))
 			var max_h: int = int(t.get("max_hp", 99999))
+			var fee: int = int(t.get("entry_fee", 0))
+			var rnds: int = int(t.get("rounds", 1))
+			var prize: int = int(t.get("prize", 0))
 			var corr_s: String = _format_hp_corridor(min_h, max_h)
 			var fit_ok: bool = (cur_hp_val >= float(min_h) and cur_hp_val <= float(max_h))
-			var fit_tag: String = "ДОПУСК Є" if fit_ok else "НЕ ПРОХОДИТЬ ПО К.С."
-			var sub_t: String = "Коридор: %s (%s)  |  Перемога: +$%d  |  Участь: +$%d" % [corr_s, fit_tag, int(t["win_prize"]), int(t["lose_prize"])]
+			var fee_ok: bool = GameManager.money >= fee
+			var sub_t: String = ""
+			if tid == "free":
+				sub_t = "Коридор: %s  |  Внесок: $0  |  1 заїзд  |  Нагорода: $0 (тренування)" % corr_s
+			else:
+				var fit_tag: String = "ДОПУСК Є" if (fit_ok and fee_ok) else ("БРАКУЄ $" if not fee_ok else "НЕ ПРОХОДИТЬ ПО К.С.")
+				sub_t = "Коридор: %s (%s)  |  Внесок: $%d  |  Суперників: %d  |  Приз: +$%d" % [corr_s, fit_tag, fee, rnds, prize]
 			var badge_t: String = "ОБРАНО" if sel else "ОБРАТИ"
-			var kind_t: String = "equipped" if sel else ("owned" if fit_ok else "affordable")
+			var kind_t: String = "equipped" if sel else ("owned" if (fit_ok and fee_ok) else "affordable")
 			var btn: Button = _make_card_button(str(t["name"]), sub_t, badge_t, kind_t, sel)
 			btn.pressed.connect(_on_select_tourney.bind(tid))
 			content_vbox.add_child(btn)
