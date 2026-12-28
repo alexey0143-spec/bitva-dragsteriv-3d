@@ -8,6 +8,7 @@ var current_car_id: String = "vaz_2107"
 var owned_cars: Array = ["vaz_2107"]
 var selected_tournament_id: String = "free"
 var selected_distance_m: float = 500.0
+var selected_map_id: String = "drag_strip"
 var active_tournament_id: String = ""
 var tournament_round: int = 1
 var tournament_fee_paid: bool = false
@@ -271,6 +272,11 @@ func set_selected_distance(dist_m: float) -> void:
 	selected_distance_m = dist_m
 	save_game()
 
+func set_selected_map(map_id: String) -> void:
+	var md: Dictionary = GameData.get_map_by_id(map_id)
+	selected_map_id = str(md["id"])
+	save_game()
+
 func get_best_time_for_distance(dist_m: float) -> float:
 	var cfg: Dictionary = get_current_config()
 	var key: String = "best_%d" % int(round(dist_m))
@@ -356,6 +362,7 @@ func reset_all() -> void:
 	owned_cars = ["vaz_2107"]
 	selected_tournament_id = "free"
 	selected_distance_m = 500.0
+	selected_map_id = "drag_strip"
 	active_tournament_id = ""
 	tournament_round = 1
 	tournament_fee_paid = false
@@ -370,6 +377,7 @@ func save_game() -> void:
 		"owned_cars": owned_cars,
 		"selected_tournament_id": selected_tournament_id,
 		"selected_distance_m": selected_distance_m,
+		"selected_map_id": selected_map_id,
 		"active_tournament_id": active_tournament_id,
 		"tournament_round": tournament_round,
 		"tournament_fee_paid": tournament_fee_paid,
@@ -394,6 +402,8 @@ func load_game() -> void:
 			owned_cars = pdict["owned_cars"] as Array
 		selected_tournament_id = str(pdict.get("selected_tournament_id", "free"))
 		selected_distance_m = float(pdict.get("selected_distance_m", 500.0))
+		var saved_map: Dictionary = GameData.get_map_by_id(str(pdict.get("selected_map_id", "drag_strip")))
+		selected_map_id = str(saved_map["id"])
 		# Скидаємо незавершений турнір при перезапуску гри або відновлюємо коректно
 		active_tournament_id = str(pdict.get("active_tournament_id", ""))
 		tournament_round = clampi(int(pdict.get("tournament_round", 1)), 1, 99)
