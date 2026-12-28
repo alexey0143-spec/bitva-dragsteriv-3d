@@ -48,11 +48,13 @@ var active_part_cat: String = "engine"
 var xray_enabled: bool = false
 var active_boost_filter: String = "all"
 var dist_buttons: Array[Button] = []
+var map_buttons: Array[Button] = []
 
 func _ready() -> void:
 	sub_bar.columns = 5
 	_build_3d_showroom_props()
 	_build_distance_selector()
+	_build_map_selector()
 	_apply_static_ui_theme()
 
 	xray_btn.pressed.connect(_on_toggle_xray)
@@ -105,6 +107,46 @@ func _refresh_distance_buttons() -> void:
 		var b: Button = dist_buttons[i]
 		if is_equal_approx(cur_d, dm):
 			UITheme.style_accent_button(b, Color(0.24, 0.88, 1.0, 1.0), 7)
+		else:
+			UITheme.style_button(b, Color(0.09, 0.12, 0.18, 0.92), Color(0.24, 0.32, 0.44, 0.78), 7)
+
+func _build_map_selector() -> void:
+	var row: HBoxContainer = HBoxContainer.new()
+	row.add_theme_constant_override("separation", 6)
+	var cap: Label = Label.new()
+	cap.text = "Траса:"
+	cap.add_theme_font_size_override("font_size", 14)
+	cap.add_theme_color_override("font_color", Color(0.75, 0.85, 0.96, 1.0))
+	row.add_child(cap)
+	map_buttons.clear()
+	for m_var: Variant in GameData.RACE_MAPS:
+		if m_var is Dictionary:
+			var md: Dictionary = m_var as Dictionary
+			var mid: String = str(md["id"])
+			var mbtn: Button = Button.new()
+			mbtn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+			mbtn.custom_minimum_size = Vector2(0.0, 30.0)
+			mbtn.add_theme_font_size_override("font_size", 13)
+			mbtn.text = str(md["short"])
+			mbtn.tooltip_text = str(md["name"])
+			mbtn.pressed.connect(_on_select_map.bind(mid))
+			row.add_child(mbtn)
+			map_buttons.append(mbtn)
+	left_bottom.add_child(row)
+	left_bottom.move_child(row, 2)
+
+func _on_select_map(map_id: String) -> void:
+	GameManager.set_selected_map(map_id)
+	_refresh_all(false)
+
+func _refresh_map_buttons() -> void:
+	var cur_m: String = GameManager.selected_map_id
+	for i: int in range(map_buttons.size()):
+		var md: Dictionary = GameData.RACE_MAPS[i] as Dictionary
+		var mid: String = str(md["id"])
+		var b: Button = map_buttons[i]
+		if cur_m == mid:
+			UITheme.style_accent_button(b, Color(0.96, 0.68, 0.22, 1.0), 7)
 		else:
 			UITheme.style_button(b, Color(0.09, 0.12, 0.18, 0.92), Color(0.24, 0.32, 0.44, 0.78), 7)
 
@@ -373,12 +415,14 @@ func _refresh_all(rebuild_3d: bool) -> void:
 			orbit_dist = 7.8
 
 	var dist_lbl: String = GameData.format_distance_label(GameManager.selected_distance_m)
+	var map_dict: Dictionary = GameData.get_map_by_id(GameManager.selected_map_id)
 	tier_badge.text = "[ ТИР %d ]" % int(specs["tier"])
 	car_title_lbl.text = "%s (%.1fL)" % [str(specs["car_name"]), float(specs["disp_l"])]
-	tourney_badge.text = "%s • %s" % [str(tourney["name"]), dist_lbl]
+	tourney_badge.text = "%s • %s • %s" % [str(tourney["name"]), dist_lbl, str(map_dict["short"])]
 	money_lbl.text = "$%d" % GameManager.money
 	_update_xray_btn_style()
 	_refresh_distance_buttons()
+	_refresh_map_buttons()
 
 	var cur_hp: float = float(specs["hp"])
 	hp_bar.value = clampf(cur_hp, 50.0, 2500.0)

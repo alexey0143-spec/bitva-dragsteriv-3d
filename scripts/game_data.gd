@@ -319,6 +319,13 @@ const RACE_DISTANCES: Array = [
 	{"meters": 2000.0, "label": "2 км"}
 ]
 
+const RACE_MAPS: Array = [
+	{"id": "drag_strip", "name": "Автодром (Драг-стрип)", "short": "Автодром"},
+	{"id": "night_highway", "name": "Нічне шосе", "short": "Ніч"},
+	{"id": "airfield", "name": "Закинутий аеродром", "short": "Аеродром"},
+	{"id": "desert_road", "name": "Пустельна пряма", "short": "Пустеля"}
+]
+
 const TOURNAMENTS: Array = [
 	{"id": "free", "name": "Вільний заїзд (Тренування)", "min_hp": 0, "max_hp": 99999, "entry_fee": 0, "rounds": 1, "prize": 0, "bot_hp_mult": 0.94},
 	{"id": "street_250", "name": "Клас Street (до 250 к.с.)", "min_hp": 0, "max_hp": 250, "entry_fee": 450, "rounds": 3, "prize": 2000, "bot_hp_mult": 0.96},
@@ -339,6 +346,14 @@ static func format_distance_label(dist_m: float) -> String:
 	if dist_m >= 1000.0:
 		return "%.0f км" % (dist_m / 1000.0)
 	return "%.0f м" % dist_m
+
+static func get_map_by_id(map_id: String) -> Dictionary:
+	for m_var: Variant in RACE_MAPS:
+		if m_var is Dictionary:
+			var md: Dictionary = m_var as Dictionary
+			if str(md["id"]) == map_id:
+				return md
+	return RACE_MAPS[0] as Dictionary
 
 static func get_car_by_id(car_id: String) -> Dictionary:
 	for c: Variant in CARS:
