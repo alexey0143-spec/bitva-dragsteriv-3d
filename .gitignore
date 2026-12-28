@@ -3,7 +3,7 @@
 *.import
 *.translation
 *.uid
-export_presets.cfg
+build/
 
 # Python & temp
 __pycache__/
