@@ -83,6 +83,7 @@ func build_car(specs: Dictionary) -> void:
 	var trim_node: Node = car_root.find_child("Trim", true, false)
 	var interior_node: Node = car_root.find_child("Interior", true, false)
 	var stock_wheels: Node3D = car_root.find_child("Wheels_Stock", true, false) as Node3D
+	var static_brakes: Node3D = car_root.find_child("Brakes_Static", true, false) as Node3D
 
 	_collect_meshes(body_node, body_meshes)
 	_collect_meshes(body_node, shell_meshes)
@@ -95,6 +96,7 @@ func build_car(specs: Dictionary) -> void:
 	_collect_meshes(interior_node, fx_list)
 	_collect_meshes(trim_node, fx_list)
 	_collect_meshes(glass_node, fx_list)
+	_collect_meshes(static_brakes, fx_list)
 	_enhance_materials(fx_list)
 	var body_bb: AABB = _build_filler(body_node, model_path)
 	_create_blob_shadow(body_bb)
@@ -164,20 +166,40 @@ func build_car(specs: Dictionary) -> void:
 
 	# --- 5. КОЛЕСА / ДРАГ-СЛІКИ (З ЦЕНТРОВАНИМИ ПІВОТАМИ ОБЕРТАННЯ ТА КЕРМУВАННЯ) ---
 	var use_drag_wheels: bool = bool(specs.get("use_drag_wheels", false)) or bool(specs.get("drag_wheels", false))
+	var dtrain: String = str(specs.get("drivetrain", "RWD"))
 	var wheel_list: Array[Node3D] = []
 	if use_drag_wheels:
 		if stock_wheels != null:
 			stock_wheels.visible = false
-		var wheel_specs: Array[Dictionary] = [
-			{"mount": "Mount_Wheel_FL", "path": WHEEL_SKINNY_PATH, "base_r": 0.335, "front": true},
-			{"mount": "Mount_Wheel_FR", "path": WHEEL_SKINNY_PATH, "base_r": 0.335, "front": true},
-			{"mount": "Mount_Wheel_RL", "path": WHEEL_SLICK_PATH,  "base_r": 0.365, "front": false},
-			{"mount": "Mount_Wheel_RR", "path": WHEEL_SLICK_PATH,  "base_r": 0.365, "front": false}
-		]
+		if static_brakes != null:
+			static_brakes.visible = false
+		var wheel_specs: Array[Dictionary] = []
+		if dtrain == "FWD":
+			wheel_specs = [
+				{"mount": "Mount_Wheel_FL", "path": WHEEL_SLICK_PATH,  "base_r": 0.365, "front": true},
+				{"mount": "Mount_Wheel_FR", "path": WHEEL_SLICK_PATH,  "base_r": 0.365, "front": true},
+				{"mount": "Mount_Wheel_RL", "path": WHEEL_SKINNY_PATH, "base_r": 0.335, "front": false},
+				{"mount": "Mount_Wheel_RR", "path": WHEEL_SKINNY_PATH, "base_r": 0.335, "front": false}
+			]
+		elif dtrain == "AWD":
+			wheel_specs = [
+				{"mount": "Mount_Wheel_FL", "path": WHEEL_SLICK_PATH, "base_r": 0.365, "front": true},
+				{"mount": "Mount_Wheel_FR", "path": WHEEL_SLICK_PATH, "base_r": 0.365, "front": true},
+				{"mount": "Mount_Wheel_RL", "path": WHEEL_SLICK_PATH, "base_r": 0.365, "front": false},
+				{"mount": "Mount_Wheel_RR", "path": WHEEL_SLICK_PATH, "base_r": 0.365, "front": false}
+			]
+		else:
+			wheel_specs = [
+				{"mount": "Mount_Wheel_FL", "path": WHEEL_SKINNY_PATH, "base_r": 0.335, "front": true},
+				{"mount": "Mount_Wheel_FR", "path": WHEEL_SKINNY_PATH, "base_r": 0.335, "front": true},
+				{"mount": "Mount_Wheel_RL", "path": WHEEL_SLICK_PATH,  "base_r": 0.365, "front": false},
+				{"mount": "Mount_Wheel_RR", "path": WHEEL_SLICK_PATH,  "base_r": 0.365, "front": false}
+			]
 		for ws: Dictionary in wheel_specs:
 			var m_name: String = str(ws["mount"])
 			var w_path: String = str(ws["path"])
 			var is_front: bool = bool(ws["front"])
+			var is_drv: bool = (is_front if dtrain == "FWD" else (true if dtrain == "AWD" else not is_front))
 			var marker: Node3D = _find_mount(m_name)
 			if marker != null:
 				var target_r: float = maxf(0.22, marker.position.y)
@@ -212,11 +234,11 @@ func build_car(specs: Dictionary) -> void:
 						"spin": spin_n,
 						"radius": maxf(0.18, real_r),
 						"is_front": is_front,
-						"is_driven": not is_front
+						"is_driven": is_drv
 					})
 	else:
 		if stock_wheels != null:
-			_setup_stock_wheel_pivots(stock_wheels, model_path, wheel_list)
+			_setup_stock_wheel_pivots(stock_wheels, model_path, wheel_list, dtrain)
 	part_nodes["tires"] = wheel_list
 
 	# --- 6. ШАСІ (ВІЛЛІ-БАР + ПАРАШУТ) ---
@@ -270,14 +292,14 @@ func _local_subtree_aabb(root_n: Node3D) -> AABB:
 			merged = merged.merge(b)
 	return merged
 
-func _setup_stock_wheel_pivots(stock_wheels: Node3D, model_path: String, wheel_list: Array[Node3D]) -> void:
+func _setup_stock_wheel_pivots(stock_wheels: Node3D, model_path: String, wheel_list: Array[Node3D], dtrain: String = "RWD") -> void:
 	var sw_meshes: Array[MeshInstance3D] = []
 	_collect_meshes(stock_wheels, sw_meshes)
 	if sw_meshes.is_empty():
 		return
 	_enhance_materials(sw_meshes)
 
-	# Якщо колеса вже є 4 окремими мешами — центруємо кожне у власний півот
+	# Якщо колеса вже є 4 окремими центрованими мешами — обертаємо кожне строго навколо осі маточини
 	var is_merged: bool = sw_meshes.size() < 4
 	if not is_merged:
 		for mi_chk: MeshInstance3D in sw_meshes:
@@ -289,18 +311,31 @@ func _setup_stock_wheel_pivots(stock_wheels: Node3D, model_path: String, wheel_l
 		stock_wheels.visible = false
 		for idx: int in range(sw_meshes.size()):
 			var src_mi: MeshInstance3D = sw_meshes[idx]
-			var bb_w: AABB = _mesh_aabb_in_root(src_mi)
-			var c_w: Vector3 = bb_w.position + bb_w.size * 0.5
-			var r_w: float = maxf(0.18, bb_w.size.y * 0.5)
-			var is_fr: bool = c_w.z >= 0.0
+			var xf_root: Transform3D = Transform3D.IDENTITY
+			var cur_n: Node = src_mi
+			while cur_n != null and cur_n != car_root:
+				if cur_n is Node3D:
+					xf_root = (cur_n as Node3D).transform * xf_root
+				cur_n = cur_n.get_parent()
+			var local_bb: AABB = src_mi.get_aabb()
+			var local_c: Vector3 = local_bb.position + local_bb.size * 0.5
+			# Якщо меш уже центрований на маточині по Y/Z (як у новому генераторі), беремо точний центр обертання (local_c.x, 0, 0)
+			if absf(local_c.y) < 0.015 and absf(local_c.z) < 0.015:
+				local_c = Vector3(0.0, 0.0, 0.0)
+			var pivot_pos: Vector3 = xf_root * local_c
+			var r_w: float = maxf(0.18, local_bb.size.y * 0.5 * xf_root.basis.get_scale().y)
+			var is_fr: bool = pivot_pos.z >= 0.0
+			var is_drv_s: bool = (is_fr if dtrain == "FWD" else (true if dtrain == "AWD" else not is_fr))
 			var st_n: Node3D = Node3D.new()
-			st_n.position = c_w
+			st_n.name = "StockSteer_%d" % idx
+			st_n.position = pivot_pos
 			car_root.add_child(st_n)
 			var sp_n: Node3D = Node3D.new()
+			sp_n.name = "StockSpin_%d" % idx
 			st_n.add_child(sp_n)
 			var dup_mi: MeshInstance3D = src_mi.duplicate() as MeshInstance3D
 			if dup_mi != null:
-				dup_mi.position = -c_w
+				dup_mi.transform = Transform3D(xf_root.basis, -(xf_root.basis * local_c))
 				sp_n.add_child(dup_mi)
 			wheel_list.append(st_n)
 			_wheel_pivots.append({
@@ -308,7 +343,7 @@ func _setup_stock_wheel_pivots(stock_wheels: Node3D, model_path: String, wheel_l
 				"spin": sp_n,
 				"radius": r_w,
 				"is_front": is_fr,
-				"is_driven": not is_fr
+				"is_driven": is_drv_s
 			})
 		return
 
@@ -1015,9 +1050,17 @@ func _style_material(m: StandardMaterial3D) -> void:
 		m.clearcoat_roughness = 0.06
 		m.uv1_scale = Vector3(3.5, 3.5, 3.5)
 		m.albedo_texture = _noise_tex("paint_flake", 0.94, 1.0, 0.22)
-	elif n == "chrome" or n.begins_with("rim_") or n == "exhaust_tip" or n == "stainless_exhaust" or n == "billet_alu" or n == "titanium_blue" or n == "gold_cad":
+	elif n == "chrome" or n.begins_with("rim_") or n == "exhaust_tip" or n == "stainless_exhaust" or n == "billet_alu" or n == "titanium_blue" or n == "gold_cad" or n == "gold_anodized":
 		m.metallic = 0.95
 		m.roughness = 0.12
+		m.albedo_texture = null
+		m.uv1_triplanar = false
+	elif n.begins_with("caliper_"):
+		m.metallic = 0.42
+		m.roughness = 0.20
+		m.clearcoat_enabled = true
+		m.clearcoat = 0.75
+		m.clearcoat_roughness = 0.08
 		m.albedo_texture = null
 		m.uv1_triplanar = false
 	elif n == "brake_disc":
@@ -1153,17 +1196,17 @@ func _build_filler(body_node: Node, model_path: String) -> AABB:
 		_add_filler_box(Vector3(0.0, 0.16, cz * 0.8), Vector3(0.32, 0.04, bb.size.z * 0.68), mat)
 		return bb
 	var w: float = bb.size.x
-	_add_filler_box(Vector3(0.0, floor_y, cz), Vector3(w * 0.74, 0.04, bb.size.z * 0.78), mat)
+	_add_filler_box(Vector3(0.0, floor_y, cz), Vector3(w * 0.68, 0.035, bb.size.z * 0.72), mat)
 	var eng: Node3D = _find_mount("Mount_Engine")
 	if eng != null:
-		var fz: float = eng.position.z - 0.58
-		_add_filler_box(Vector3(0.0, floor_y + 0.18, fz), Vector3(w * 0.66, 0.36, 0.04), mat)
+		var fz: float = eng.position.z - 0.56 if eng.position.z >= 0.0 else eng.position.z + 0.56
+		_add_filler_box(Vector3(0.0, floor_y + 0.14, fz), Vector3(w * 0.60, 0.26, 0.04), mat)
 	for wn: String in ["Mount_Wheel_FL", "Mount_Wheel_FR", "Mount_Wheel_RL", "Mount_Wheel_RR"]:
 		var wm: Node3D = _find_mount(wn)
 		if wm == null:
 			continue
 		var sx: float = 1.0 if wm.position.x > 0.0 else -1.0
-		var wx: float = wm.position.x - sx * 0.28
-		_add_filler_box(Vector3(wx, wm.position.y, wm.position.z), Vector3(0.04, 0.34, 0.72), mat)
-	_add_filler_box(Vector3(0.0, floor_y + 0.12, minp.z + bb.size.z * 0.16), Vector3(w * 0.68, 0.24, bb.size.z * 0.18), mat)
+		var wx: float = wm.position.x - sx * 0.30
+		_add_filler_box(Vector3(wx, wm.position.y * 0.92, wm.position.z), Vector3(0.04, 0.26, 0.62), mat)
+	_add_filler_box(Vector3(0.0, floor_y + 0.10, minp.z + bb.size.z * 0.18), Vector3(w * 0.62, 0.18, bb.size.z * 0.14), mat)
 	return bb
