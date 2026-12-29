@@ -2,6 +2,7 @@ extends Node3D
 
 const GameData = preload("res://scripts/game_data.gd")
 const BeamNG = preload("res://scripts/beamng_hud.gd")
+const UIHelpers = preload("res://scripts/ui_helpers.gd")
 const CarAssemblerScript = preload("res://scripts/car_assembler_3d.gd")
 
 const MAP_HALF: float = 500.0
@@ -451,6 +452,7 @@ func _build_ui() -> void:
 	popup_list.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	popup_list.add_theme_constant_override("separation", 6)
 	sc.add_child(popup_list)
+	UIHelpers.setup_mobile_scroll(sc)
 
 func _top_btn(txt: String) -> Button:
 	var b: Button = Button.new()

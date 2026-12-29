@@ -2,6 +2,7 @@ extends Node3D
 
 const GameData = preload("res://scripts/game_data.gd")
 const BeamNG = preload("res://scripts/beamng_hud.gd")
+const UIHelpers = preload("res://scripts/ui_helpers.gd")
 const BLUR_SHADER: Shader = preload("res://shaders/menu_blur.gdshader")
 const CarAssemblerScript = preload("res://scripts/car_assembler_3d.gd")
 
@@ -449,6 +450,7 @@ func _build_ui() -> void:
 	modal_content.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	modal_content.add_theme_constant_override("separation", 8)
 	scroll.add_child(modal_content)
+	UIHelpers.setup_mobile_scroll(scroll)
 
 func _make_menu_btn(text: String, is_primary: bool) -> Button:
 	var b: Button = Button.new()
