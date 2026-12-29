@@ -2,6 +2,7 @@ extends Node
 
 const GameData = preload("res://scripts/game_data.gd")
 const SAVE_PATH: String = "user://gamegonka_3d_v1.json"
+const SETTINGS_PATH: String = "user://settings.json"
 
 var money: int = 2500
 var current_car_id: String = "vaz_2107"
@@ -14,9 +15,40 @@ var tournament_round: int = 1
 var tournament_fee_paid: bool = false
 var car_configs: Dictionary = {}
 
+# Налаштування вільної гри та графіки (зберігаються у user://settings.json)
+var freeroam_car_id: String = "vaz_2107"
+var freeroam_max_tune: bool = false
+var graphics_quality: String = "medium"
+var show_fps: bool = false
+var freeroam_gearbox: String = "auto"
+
+var _fps_layer: CanvasLayer = null
+var _fps_label: Label = null
+
 func _ready() -> void:
 	_ensure_car_config("vaz_2107")
 	load_game()
+	load_settings()
+	_setup_fps_overlay()
+
+func _process(_delta: float) -> void:
+	if _fps_label != null and _fps_label.visible:
+		_fps_label.text = "FPS: %d" % Engine.get_frames_per_second()
+
+func _setup_fps_overlay() -> void:
+	if _fps_layer != null:
+		return
+	_fps_layer = CanvasLayer.new()
+	_fps_layer.layer = 100
+	_fps_label = Label.new()
+	_fps_label.position = Vector2(12.0, 6.0)
+	_fps_label.add_theme_font_size_override("font_size", 13)
+	_fps_label.add_theme_color_override("font_color", Color(1.0, 0.42, 0.0, 1.0))
+	_fps_label.add_theme_color_override("font_outline_color", Color(0.0, 0.0, 0.0, 0.85))
+	_fps_label.add_theme_constant_override("outline_size", 3)
+	_fps_label.visible = show_fps
+	_fps_layer.add_child(_fps_label)
+	add_child(_fps_layer)
 
 func _ensure_car_config(car_id: String) -> void:
 	if not (car_configs.has(car_id) and car_configs[car_id] is Dictionary):
@@ -414,3 +446,57 @@ func load_game() -> void:
 			_ensure_car_config(str(cid_key))
 		_ensure_car_config(current_car_id)
 		get_selected_tournament()
+
+func set_freeroam_car(car_id: String, max_tune: bool) -> void:
+	var cd: Dictionary = GameData.get_car_by_id(car_id)
+	freeroam_car_id = str(cd["id"])
+	freeroam_max_tune = max_tune
+	save_settings()
+
+func set_graphics_quality(quality: String) -> void:
+	if quality != "low" and quality != "medium" and quality != "high":
+		quality = "medium"
+	graphics_quality = quality
+	save_settings()
+
+func set_show_fps(enabled: bool) -> void:
+	show_fps = enabled
+	if _fps_label != null:
+		_fps_label.visible = show_fps
+	save_settings()
+
+func set_freeroam_gearbox(mode: String) -> void:
+	freeroam_gearbox = "manual" if mode == "manual" else "auto"
+	save_settings()
+
+func save_settings() -> void:
+	var sdata: Dictionary = {
+		"freeroam_car_id": freeroam_car_id,
+		"freeroam_max_tune": freeroam_max_tune,
+		"graphics_quality": graphics_quality,
+		"show_fps": show_fps,
+		"freeroam_gearbox": freeroam_gearbox
+	}
+	var f: FileAccess = FileAccess.open(SETTINGS_PATH, FileAccess.WRITE)
+	if f != null:
+		f.store_string(JSON.stringify(sdata))
+
+func load_settings() -> void:
+	if not FileAccess.file_exists(SETTINGS_PATH):
+		return
+	var f: FileAccess = FileAccess.open(SETTINGS_PATH, FileAccess.READ)
+	if f == null:
+		return
+	var parsed: Variant = JSON.parse_string(f.get_as_text())
+	if parsed is Dictionary:
+		var sd: Dictionary = parsed as Dictionary
+		var cd: Dictionary = GameData.get_car_by_id(str(sd.get("freeroam_car_id", "vaz_2107")))
+		freeroam_car_id = str(cd["id"])
+		freeroam_max_tune = bool(sd.get("freeroam_max_tune", false))
+		var gq: String = str(sd.get("graphics_quality", "medium"))
+		graphics_quality = gq if (gq == "low" or gq == "medium" or gq == "high") else "medium"
+		show_fps = bool(sd.get("show_fps", false))
+		var gb: String = str(sd.get("freeroam_gearbox", "auto"))
+		freeroam_gearbox = "manual" if gb == "manual" else "auto"
+		if _fps_label != null:
+			_fps_label.visible = show_fps
