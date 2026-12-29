@@ -250,6 +250,7 @@ func compile_specs() -> Dictionary:
 		"car_id": str(car["id"]),
 		"car_name": str(car["name"]),
 		"car_model": str(car["model"]),
+		"drivetrain": str(car.get("drivetrain", "RWD")),
 		"eng_scale": float(car["eng_scale"]),
 		"tier": int(car["tier"]),
 		"paint_color": paint_col,

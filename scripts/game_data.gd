@@ -1,89 +1,188 @@
 extends RefCounted
 
 const CARS: Array = [
+	# ==================== ТИР 1 ====================
 	{
-		"id": "vaz_2107", "name": "ВАЗ-2107", "tier": 1, "price": 0,
+		"id": "vaz_2107", "name": "ВАЗ-2107", "tier": 1, "price": 0, "drivetrain": "RWD",
 		"model": "res://models/cars/car_01_vaz_2107.glb",
-		"eng_scale": 0.80, "stock_eng": "res://models/parts/eng_i4_forged.glb",
-		"base_hp": 78.0, "base_disp": 1.6, "base_weight": 1030.0, "base_grip": 0.92,
-		"drag_cd": 0.45, "frontal_area": 2.05, "wheelbase": 2.42, "cg_height": 0.56, "wheel_radius": 0.31,
-		"base_redline": 6200.0,
-		"default_paint": Color(0.74, 0.11, 0.10)
-	},
-	{
-		"id": "bmw_e30", "name": "BMW E30", "tier": 1, "price": 3200,
-		"model": "res://models/cars/car_02_bmw_e30.glb",
-		"eng_scale": 0.82, "stock_eng": "res://models/parts/eng_i4_forged.glb",
-		"base_hp": 138.0, "base_disp": 2.3, "base_weight": 1120.0, "base_grip": 1.02,
-		"drag_cd": 0.38, "frontal_area": 1.98, "wheelbase": 2.57, "cg_height": 0.52, "wheel_radius": 0.32,
-		"base_redline": 6800.0,
-		"default_paint": Color(0.16, 0.19, 0.25)
-	},
-	{
-		"id": "honda_civic", "name": "Honda Civic EK", "tier": 2, "price": 7500,
-		"model": "res://models/cars/car_03_honda_civic_ek.glb",
 		"eng_scale": 0.78, "stock_eng": "res://models/parts/eng_i4_forged.glb",
-		"base_hp": 175.0, "base_disp": 1.8, "base_weight": 1050.0, "base_grip": 1.06,
-		"drag_cd": 0.34, "frontal_area": 1.94, "wheelbase": 2.62, "cg_height": 0.50, "wheel_radius": 0.31,
-		"base_redline": 8200.0,
-		"default_paint": Color(0.94, 0.76, 0.06)
-	},
-	{
-		"id": "bmw_e36", "name": "BMW E36 M3", "tier": 2, "price": 12000,
-		"model": "res://models/cars/car_04_bmw_e36_m3.glb",
-		"eng_scale": 0.86, "stock_eng": "res://models/parts/eng_i6_2jz.glb",
-		"base_hp": 245.0, "base_disp": 3.0, "base_weight": 1360.0, "base_grip": 1.14,
-		"drag_cd": 0.32, "frontal_area": 2.02, "wheelbase": 2.70, "cg_height": 0.50, "wheel_radius": 0.325,
-		"base_redline": 7300.0,
-		"default_paint": Color(0.06, 0.32, 0.78)
-	},
-	{
-		"id": "dodge_charger", "name": "Dodge Charger '69", "tier": 3, "price": 24000,
-		"model": "res://models/cars/car_05_dodge_charger_69.glb",
-		"eng_scale": 0.94, "stock_eng": "res://models/parts/eng_v8_hemi.glb",
-		"base_hp": 375.0, "base_disp": 7.0, "base_weight": 1620.0, "base_grip": 1.16,
-		"drag_cd": 0.41, "frontal_area": 2.24, "wheelbase": 2.97, "cg_height": 0.55, "wheel_radius": 0.36,
-		"base_redline": 6000.0,
-		"default_paint": Color(0.90, 0.26, 0.04)
-	},
-	{
-		"id": "chevy_camaro", "name": "Camaro SS '69", "tier": 3, "price": 28000,
-		"model": "res://models/cars/car_06_chevy_camaro_69.glb",
-		"eng_scale": 0.92, "stock_eng": "res://models/parts/eng_v8_hemi.glb",
-		"base_hp": 395.0, "base_disp": 6.5, "base_weight": 1520.0, "base_grip": 1.20,
-		"drag_cd": 0.39, "frontal_area": 2.16, "wheelbase": 2.74, "cg_height": 0.53, "wheel_radius": 0.36,
+		"base_hp": 78.0, "base_disp": 1.6, "base_weight": 1030.0, "base_grip": 0.92,
+		"drag_cd": 0.45, "frontal_area": 2.05, "wheelbase": 2.46, "cg_height": 0.56, "wheel_radius": 0.305,
 		"base_redline": 6200.0,
-		"default_paint": Color(0.07, 0.36, 0.18)
+		"default_paint": Color(0.76, 0.10, 0.09)
 	},
 	{
-		"id": "toyota_supra", "name": "Toyota Supra MK4", "tier": 4, "price": 55000,
-		"model": "res://models/cars/car_07_toyota_supra_mk4.glb",
-		"eng_scale": 0.88, "stock_eng": "res://models/parts/eng_i6_2jz.glb",
-		"base_hp": 330.0, "base_disp": 3.0, "base_weight": 1490.0, "base_grip": 1.28,
-		"drag_cd": 0.31, "frontal_area": 2.00, "wheelbase": 2.55, "cg_height": 0.48, "wheel_radius": 0.34,
-		"base_redline": 7200.0,
-		"default_paint": Color(0.94, 0.95, 0.96)
+		"id": "vaz_2108", "name": "ВАЗ-2108 Спутник", "tier": 1, "price": 1800, "drivetrain": "FWD",
+		"model": "res://models/cars/car_11_vaz_2108.glb",
+		"eng_scale": 0.76, "stock_eng": "res://models/parts/eng_i4_forged.glb",
+		"base_hp": 96.0, "base_disp": 1.5, "base_weight": 945.0, "base_grip": 0.96,
+		"drag_cd": 0.39, "frontal_area": 1.95, "wheelbase": 2.46, "cg_height": 0.53, "wheel_radius": 0.30,
+		"base_redline": 6500.0,
+		"default_paint": Color(0.16, 0.44, 0.68)
 	},
 	{
-		"id": "nissan_gtr", "name": "Nissan GT-R R35", "tier": 4, "price": 78000,
-		"model": "res://models/cars/car_08_nissan_gtr_r35.glb",
+		"id": "vw_golf_gti", "name": "VW Golf GTI Mk2", "tier": 1, "price": 2900, "drivetrain": "FWD",
+		"model": "res://models/cars/car_12_vw_golf_gti.glb",
+		"eng_scale": 0.78, "stock_eng": "res://models/parts/eng_i4_forged.glb",
+		"base_hp": 139.0, "base_disp": 1.8, "base_weight": 980.0, "base_grip": 1.02,
+		"drag_cd": 0.35, "frontal_area": 1.96, "wheelbase": 2.48, "cg_height": 0.52, "wheel_radius": 0.305,
+		"base_redline": 7000.0,
+		"default_paint": Color(0.84, 0.11, 0.11)
+	},
+	{
+		"id": "bmw_e30", "name": "BMW E30 M3", "tier": 1, "price": 4400, "drivetrain": "RWD",
+		"model": "res://models/cars/car_02_bmw_e30.glb",
+		"eng_scale": 0.80, "stock_eng": "res://models/parts/eng_i4_forged.glb",
+		"base_hp": 195.0, "base_disp": 2.3, "base_weight": 1165.0, "base_grip": 1.06,
+		"drag_cd": 0.35, "frontal_area": 1.98, "wheelbase": 2.57, "cg_height": 0.51, "wheel_radius": 0.32,
+		"base_redline": 7300.0,
+		"default_paint": Color(0.18, 0.21, 0.27)
+	},
+
+	# ==================== ТИР 2 ====================
+	{
+		"id": "honda_civic", "name": "Honda Civic EK9", "tier": 2, "price": 7500, "drivetrain": "FWD",
+		"model": "res://models/cars/car_03_honda_civic_ek.glb",
+		"eng_scale": 0.76, "stock_eng": "res://models/parts/eng_i4_forged.glb",
+		"base_hp": 185.0, "base_disp": 1.6, "base_weight": 1050.0, "base_grip": 1.08,
+		"drag_cd": 0.33, "frontal_area": 1.94, "wheelbase": 2.60, "cg_height": 0.49, "wheel_radius": 0.31,
+		"base_redline": 8400.0,
+		"default_paint": Color(0.95, 0.77, 0.06)
+	},
+	{
+		"id": "mazda_rx7_fc", "name": "Mazda RX-7 FC3S", "tier": 2, "price": 9800, "drivetrain": "RWD",
+		"model": "res://models/cars/car_13_mazda_rx7_fc.glb",
+		"eng_scale": 0.78, "stock_eng": "res://models/parts/eng_i4_forged.glb",
+		"base_hp": 215.0, "base_disp": 1.3, "base_weight": 1220.0, "base_grip": 1.12,
+		"drag_cd": 0.31, "frontal_area": 1.90, "wheelbase": 2.43, "cg_height": 0.48, "wheel_radius": 0.318,
+		"base_redline": 7800.0,
+		"default_paint": Color(0.94, 0.95, 0.97)
+	},
+	{
+		"id": "bmw_e36", "name": "BMW E36 M3", "tier": 2, "price": 12500, "drivetrain": "RWD",
+		"model": "res://models/cars/car_04_bmw_e36_m3.glb",
+		"eng_scale": 0.84, "stock_eng": "res://models/parts/eng_i6_2jz.glb",
+		"base_hp": 286.0, "base_disp": 3.0, "base_weight": 1380.0, "base_grip": 1.15,
+		"drag_cd": 0.32, "frontal_area": 2.02, "wheelbase": 2.68, "cg_height": 0.50, "wheel_radius": 0.325,
+		"base_redline": 7400.0,
+		"default_paint": Color(0.07, 0.34, 0.82)
+	},
+	{
+		"id": "nissan_silvia_s15", "name": "Nissan Silvia S15", "tier": 2, "price": 15800, "drivetrain": "RWD",
+		"model": "res://models/cars/car_14_nissan_silvia_s15.glb",
+		"eng_scale": 0.80, "stock_eng": "res://models/parts/eng_i4_forged.glb",
+		"base_hp": 250.0, "base_disp": 2.0, "base_weight": 1240.0, "base_grip": 1.18,
+		"drag_cd": 0.30, "frontal_area": 1.93, "wheelbase": 2.53, "cg_height": 0.48, "wheel_radius": 0.325,
+		"base_redline": 7500.0,
+		"default_paint": Color(0.14, 0.46, 0.92)
+	},
+
+	# ==================== ТИР 3 ====================
+	{
+		"id": "subaru_wrx_sti", "name": "Subaru Impreza WRX STI", "tier": 3, "price": 22500, "drivetrain": "AWD",
+		"model": "res://models/cars/car_15_subaru_wrx_sti.glb",
+		"eng_scale": 0.80, "stock_eng": "res://models/parts/eng_i4_forged.glb",
+		"base_hp": 305.0, "base_disp": 2.5, "base_weight": 1440.0, "base_grip": 1.34,
+		"drag_cd": 0.34, "frontal_area": 2.06, "wheelbase": 2.54, "cg_height": 0.51, "wheel_radius": 0.325,
+		"base_redline": 7300.0,
+		"default_paint": Color(0.05, 0.26, 0.76)
+	},
+	{
+		"id": "mitsubishi_evo9", "name": "Mitsubishi Lancer Evo IX", "tier": 3, "price": 26000, "drivetrain": "AWD",
+		"model": "res://models/cars/car_16_mitsubishi_evo9.glb",
+		"eng_scale": 0.80, "stock_eng": "res://models/parts/eng_i4_forged.glb",
+		"base_hp": 320.0, "base_disp": 2.0, "base_weight": 1410.0, "base_grip": 1.36,
+		"drag_cd": 0.33, "frontal_area": 2.05, "wheelbase": 2.62, "cg_height": 0.50, "wheel_radius": 0.325,
+		"base_redline": 7600.0,
+		"default_paint": Color(0.82, 0.08, 0.10)
+	},
+	{
+		"id": "bmw_m3_e46", "name": "BMW M3 E46", "tier": 3, "price": 29500, "drivetrain": "RWD",
+		"model": "res://models/cars/car_17_bmw_m3_e46.glb",
+		"eng_scale": 0.84, "stock_eng": "res://models/parts/eng_i6_2jz.glb",
+		"base_hp": 343.0, "base_disp": 3.2, "base_weight": 1470.0, "base_grip": 1.24,
+		"drag_cd": 0.31, "frontal_area": 2.04, "wheelbase": 2.73, "cg_height": 0.49, "wheel_radius": 0.335,
+		"base_redline": 8000.0,
+		"default_paint": Color(0.85, 0.68, 0.08)
+	},
+	{
+		"id": "dodge_charger", "name": "Dodge Charger R/T '69", "tier": 3, "price": 34000, "drivetrain": "RWD",
+		"model": "res://models/cars/car_05_dodge_charger_69.glb",
 		"eng_scale": 0.90, "stock_eng": "res://models/parts/eng_v8_hemi.glb",
-		"base_hp": 565.0, "base_disp": 3.8, "base_weight": 1720.0, "base_grip": 1.52,
-		"drag_cd": 0.27, "frontal_area": 2.08, "wheelbase": 2.78, "cg_height": 0.49, "wheel_radius": 0.35,
-		"base_redline": 7100.0,
-		"default_paint": Color(0.56, 0.59, 0.64)
+		"base_hp": 395.0, "base_disp": 7.0, "base_weight": 1620.0, "base_grip": 1.20,
+		"drag_cd": 0.40, "frontal_area": 2.22, "wheelbase": 2.98, "cg_height": 0.54, "wheel_radius": 0.36,
+		"base_redline": 6100.0,
+		"default_paint": Color(0.92, 0.28, 0.04)
+	},
+
+	# ==================== ТИР 4 ====================
+	{
+		"id": "toyota_supra", "name": "Toyota Supra MK4", "tier": 4, "price": 52000, "drivetrain": "RWD",
+		"model": "res://models/cars/car_07_toyota_supra_mk4.glb",
+		"eng_scale": 0.85, "stock_eng": "res://models/parts/eng_i6_2jz.glb",
+		"base_hp": 330.0, "base_disp": 3.0, "base_weight": 1490.0, "base_grip": 1.28,
+		"drag_cd": 0.31, "frontal_area": 2.00, "wheelbase": 2.56, "cg_height": 0.48, "wheel_radius": 0.34,
+		"base_redline": 7200.0,
+		"default_paint": Color(0.94, 0.95, 0.97)
 	},
 	{
-		"id": "camaro_promod", "name": "Camaro Pro Mod", "tier": 5, "price": 180000,
-		"model": "res://models/cars/car_09_camaro_promod.glb",
-		"eng_scale": 0.98, "stock_eng": "res://models/parts/eng_v8_top_fuel.glb",
-		"base_hp": 1250.0, "base_disp": 8.6, "base_weight": 1180.0, "base_grip": 1.78,
-		"drag_cd": 0.29, "frontal_area": 2.12, "wheelbase": 2.92, "cg_height": 0.44, "wheel_radius": 0.385,
-		"base_redline": 8200.0,
-		"default_paint": Color(0.42, 0.06, 0.62)
+		"id": "nissan_skyline_r34", "name": "Nissan Skyline GT-R R34", "tier": 4, "price": 62000, "drivetrain": "AWD",
+		"model": "res://models/cars/car_18_nissan_skyline_r34.glb",
+		"eng_scale": 0.85, "stock_eng": "res://models/parts/eng_i6_2jz.glb",
+		"base_hp": 385.0, "base_disp": 2.6, "base_weight": 1540.0, "base_grip": 1.44,
+		"drag_cd": 0.32, "frontal_area": 2.04, "wheelbase": 2.66, "cg_height": 0.49, "wheel_radius": 0.335,
+		"base_redline": 8000.0,
+		"default_paint": Color(0.06, 0.34, 0.88)
 	},
 	{
-		"id": "top_fuel", "name": "Top Fuel Dragster", "tier": 5, "price": 450000,
+		"id": "dodge_hellcat", "name": "Dodge Challenger Hellcat", "tier": 4, "price": 76000, "drivetrain": "RWD",
+		"model": "res://models/cars/car_20_dodge_hellcat.glb",
+		"eng_scale": 0.90, "stock_eng": "res://models/parts/eng_v8_hemi.glb",
+		"base_hp": 717.0, "base_disp": 6.2, "base_weight": 1980.0, "base_grip": 1.32,
+		"drag_cd": 0.36, "frontal_area": 2.28, "wheelbase": 2.94, "cg_height": 0.53, "wheel_radius": 0.36,
+		"base_redline": 6300.0,
+		"default_paint": Color(0.46, 0.08, 0.64)
+	},
+	{
+		"id": "porsche_911_turbo", "name": "Porsche 911 Turbo S", "tier": 4, "price": 94000, "drivetrain": "AWD",
+		"model": "res://models/cars/car_19_porsche_911_turbo.glb",
+		"eng_scale": 0.80, "stock_eng": "res://models/parts/eng_i6_2jz.glb",
+		"base_hp": 650.0, "base_disp": 3.8, "base_weight": 1640.0, "base_grip": 1.58,
+		"drag_cd": 0.28, "frontal_area": 1.98, "wheelbase": 2.45, "cg_height": 0.46, "wheel_radius": 0.35,
+		"base_redline": 7400.0,
+		"default_paint": Color(0.88, 0.10, 0.08)
+	},
+
+	# ==================== ТИР 5 ====================
+	{
+		"id": "nissan_gtr", "name": "Nissan GT-R R35 NISMO", "tier": 5, "price": 125000, "drivetrain": "AWD",
+		"model": "res://models/cars/car_08_nissan_gtr_r35.glb",
+		"eng_scale": 0.86, "stock_eng": "res://models/parts/eng_v8_hemi.glb",
+		"base_hp": 600.0, "base_disp": 3.8, "base_weight": 1700.0, "base_grip": 1.56,
+		"drag_cd": 0.27, "frontal_area": 2.08, "wheelbase": 2.78, "cg_height": 0.48, "wheel_radius": 0.35,
+		"base_redline": 7200.0,
+		"default_paint": Color(0.58, 0.61, 0.66)
+	},
+	{
+		"id": "lambo_huracan", "name": "Lamborghini Huracán", "tier": 5, "price": 195000, "drivetrain": "AWD",
+		"model": "res://models/cars/car_21_lambo_huracan.glb",
+		"eng_scale": 0.82, "stock_eng": "res://models/parts/eng_v8_hemi.glb",
+		"base_hp": 640.0, "base_disp": 5.2, "base_weight": 1420.0, "base_grip": 1.64,
+		"drag_cd": 0.26, "frontal_area": 1.92, "wheelbase": 2.62, "cg_height": 0.43, "wheel_radius": 0.345,
+		"base_redline": 8500.0,
+		"default_paint": Color(0.34, 0.84, 0.10)
+	},
+	{
+		"id": "bugatti_chiron", "name": "Bugatti Chiron SS", "tier": 5, "price": 320000, "drivetrain": "AWD",
+		"model": "res://models/cars/car_22_bugatti_chiron.glb",
+		"eng_scale": 0.88, "stock_eng": "res://models/parts/eng_v8_top_fuel.glb",
+		"base_hp": 1500.0, "base_disp": 8.0, "base_weight": 1940.0, "base_grip": 1.82,
+		"drag_cd": 0.25, "frontal_area": 2.06, "wheelbase": 2.71, "cg_height": 0.44, "wheel_radius": 0.36,
+		"base_redline": 6900.0,
+		"default_paint": Color(0.05, 0.22, 0.68)
+	},
+	{
+		"id": "top_fuel", "name": "Top Fuel Dragster", "tier": 5, "price": 480000, "drivetrain": "RWD",
 		"model": "res://models/cars/car_10_top_fuel_dragster.glb",
 		"eng_scale": 1.05, "stock_eng": "res://models/parts/eng_v8_top_fuel.glb",
 		"base_hp": 2600.0, "base_disp": 8.2, "base_weight": 980.0, "base_grip": 2.25,

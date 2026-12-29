@@ -291,13 +291,15 @@ func _setup_bot() -> void:
 	if not candidates.is_empty():
 		cdata = candidates[randi() % candidates.size()] as Dictionary
 	else:
-		cdata = GameData.CARS[clampi(int(b_hp / 300.0), 0, GameData.CARS.size() - 1)] as Dictionary
+		cdata = GameData.CARS[clampi(int(b_hp / 140.0), 0, GameData.CARS.size() - 1)] as Dictionary
 
-	b_weight = clampf(float(cdata["base_weight"]) * randf_range(0.88, 1.02), 640.0, 1780.0)
+	b_weight = clampf(float(cdata["base_weight"]) * randf_range(0.88, 1.02), 640.0, 2050.0)
+	var bot_dt: String = str(cdata.get("drivetrain", "RWD"))
 	var need_slick_grip: float = 0.62 if b_hp > 380.0 else 0.0
 	if b_hp > 950.0:
 		need_slick_grip = 1.05
-	b_grip = float(cdata["base_grip"]) + need_slick_grip
+	var awd_bot_bonus: float = 0.14 if bot_dt == "AWD" else 0.0
+	b_grip = float(cdata["base_grip"]) + need_slick_grip + awd_bot_bonus
 	b_cd_area = float(cdata["drag_cd"]) * float(cdata.get("frontal_area", 2.05))
 	b_nos_used = false
 	b_nos_left = 1.4 if b_hp >= 350.0 else 0.0
@@ -305,12 +307,13 @@ func _setup_bot() -> void:
 
 	var bot_specs: Dictionary = {
 		"car_model": str(cdata["model"]),
+		"drivetrain": bot_dt,
 		"eng_scale": float(cdata["eng_scale"]),
 		"engine_model": str(cdata["stock_eng"]),
 		"paint_idx": 0,
 		"paint_color": cdata["default_paint"] as Color,
 		"use_drag_wheels": b_hp > 380.0,
-		"wheelie_bar": b_hp > 680.0,
+		"wheelie_bar": b_hp > 680.0 and bot_dt != "FWD",
 		"parachute": b_hp > 1050.0
 	}
 	bot_car.build_car(bot_specs)
@@ -1236,16 +1239,20 @@ func _substep_player(dt: float) -> void:
 		else:
 			p_rpm = maxf(950.0, p_rpm - 5200.0 * dt)
 	else:
-		# Динамічний перерозподіл ваги на задню вісь: delta_W = (m * a * h_cg) / L
+		# Динамічний перерозподіл ваги з урахуванням приводу (RWD / FWD / AWD): delta_W = (m * a * h_cg) / L
 		var wheelbase: float = maxf(2.1, float(specs.get("wheelbase", 2.65)))
 		var cg_h: float = float(specs.get("cg_height", 0.52))
-		var static_rear_N: float = mass * GRAVITY * 0.54
-		var delta_weight_N: float = clampf((mass * maxf(0.0, p_accel) * cg_h) / wheelbase, 0.0, mass * GRAVITY * 0.44)
-		var rear_normal_N: float = static_rear_N + delta_weight_N
+		var p_dt: String = str(specs.get("drivetrain", "RWD"))
+		var delta_weight_N: float = clampf((mass * maxf(0.0, p_accel) * cg_h) / wheelbase, 0.0, mass * GRAVITY * 0.42)
+		var driven_normal_N: float = mass * GRAVITY * 0.54 + delta_weight_N
+		if p_dt == "AWD":
+			driven_normal_N = mass * GRAVITY * 0.94
+		elif p_dt == "FWD":
+			driven_normal_N = maxf(mass * GRAVITY * 0.34, mass * GRAVITY * 0.60 - delta_weight_N * 0.65)
 
-		# Максимальна сила зачепу шин: F_max = mu * N_rear
+		# Максимальна сила зачепу шин: F_max = mu * N_driven
 		var mu_static: float = float(specs["grip"]) * 0.96
-		var max_grip_force: float = mu_static * rear_normal_N
+		var max_grip_force: float = mu_static * driven_normal_N
 
 		# Момент, що передається через диск зчеплення + інерційний удар при різкому киданні зчеплення!
 		var slip_rpm_diff: float = maxf(0.0, p_rpm - wheel_sync_rpm)
@@ -1261,7 +1268,7 @@ func _substep_player(dt: float) -> void:
 		var wheel_force_demand: float = (transmitted_tq * total_ratio * dt_eff) / wheel_r
 
 		if wheel_force_demand > max_grip_force:
-			# Пробуксовка задніх коліс: динамічний коефіцієнт тертя падає при сильному буксі (особливо на дорожній гумі!)
+			# Пробуксовка ведучих коліс: динамічний коефіцієнт тертя падає при сильному буксі
 			var excess_ratio: float = (wheel_force_demand - max_grip_force) / maxf(200.0, max_grip_force)
 			p_slip_ratio = clampf(excess_ratio, 0.0, 1.8)
 			var is_slick: bool = bool(specs["use_drag_wheels"])
@@ -1277,13 +1284,15 @@ func _substep_player(dt: float) -> void:
 		else:
 			p_rpm = clampf(lerpf(p_rpm, maxf(950.0, free_rev_rpm), clampf(dt * 26.0, 0.0, 1.0)), 950.0, redline)
 
-	# Фізика Віллі (відрив передньої осі, коли момент на задній осі піднімає ніс: F_drive * h_cg > W_front * L_front)
+	# Фізика Віллі (для RWD / потужних AWD; FWD не відриває передню вісь)
 	var wheelbase_w: float = maxf(2.1, float(specs.get("wheelbase", 2.65)))
 	var cg_hw: float = float(specs.get("cg_height", 0.52))
+	var p_dt_w: String = str(specs.get("drivetrain", "RWD"))
 	var wheelie_threshold_N: float = (mass * GRAVITY * 0.46 * (wheelbase_w * 0.48)) / maxf(0.32, cg_hw)
 	var lift_moment: float = 0.0
-	if drive_force > wheelie_threshold_N * 0.88 and p_speed < 68.0:
-		lift_moment = ((drive_force - wheelie_threshold_N * 0.88) / (mass * GRAVITY)) * 2.35
+	if p_dt_w != "FWD" and drive_force > wheelie_threshold_N * 0.88 and p_speed < 68.0:
+		var awd_damp: float = 0.55 if p_dt_w == "AWD" else 1.0
+		lift_moment = ((drive_force - wheelie_threshold_N * 0.88) / (mass * GRAVITY)) * 2.35 * awd_damp
 
 	var has_wbar: bool = bool(specs["wheelie_bar"])
 	var max_wheelie_rad: float = 0.11 if has_wbar else 0.40

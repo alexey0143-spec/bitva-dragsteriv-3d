@@ -619,7 +619,7 @@ func _rebuild_popup() -> void:
 			var b: Button = Button.new()
 			b.custom_minimum_size = Vector2(0.0, 48.0)
 			b.alignment = HORIZONTAL_ALIGNMENT_LEFT
-			b.text = "%s%s  (Тир %d)" % [str(cd["name"]), "  [ОБРАНО]" if sel else "", int(cd["tier"])]
+			b.text = "%s%s  (Тир %d • %s • %.0f к.с.)" % [str(cd["name"]), "  [ОБРАНО]" if sel else "", int(cd["tier"]), str(cd.get("drivetrain", "RWD")), float(cd.get("base_hp", 120.0))]
 			if sel:
 				BeamNG.style_btn_active(b, BeamNG.ORANGE, 5)
 			else:

@@ -957,7 +957,8 @@ func _rebuild_right_list(specs: Dictionary) -> void:
 			var current: bool = (cid == GameManager.current_car_id)
 			var can_buy: bool = GameManager.money >= price
 
-			var title_s: String = "[Тир %d] %s (%.1fL)" % [int(c["tier"]), str(c["name"]), float(c.get("base_disp", 2.0))]
+			var dt_str: String = str(c.get("drivetrain", "RWD"))
+			var title_s: String = "[Тир %d • %s] %s (%.1fL)" % [int(c["tier"]), dt_str, str(c["name"]), float(c.get("base_disp", 2.0))]
 			var sub_s: String = "База: %.0f к.с.  |  Вага: %.0f кг  |  Зачіп: %.2fx" % [float(c["base_hp"]), float(c["base_weight"]), float(c["base_grip"])]
 			var badge_s: String = "У ГАРАЖІ (АКТИВНЕ)" if current else ("ОБРАТИ" if owned else "$%d" % price)
 			var kind_s: String = "equipped" if current else ("owned" if owned else ("affordable" if can_buy else "locked"))

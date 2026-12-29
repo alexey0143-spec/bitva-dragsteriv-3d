@@ -557,8 +557,8 @@ func _rebuild_modal_content() -> void:
 				cb.alignment = HORIZONTAL_ALIGNMENT_LEFT
 				cb.add_theme_font_size_override("font_size", 14)
 				var tag: String = " [ОБРАНО]" if is_sel else ""
-				cb.text = "%s%s\nТир %d  •  %.0f кг  •  Відкрито для Вільної гри" % [
-					str(cd["name"]), tag, int(cd["tier"]), float(cd.get("base_weight", 1100.0))
+				cb.text = "%s%s\nТир %d  •  %s  •  %.0f к.с.  •  %.0f кг" % [
+					str(cd["name"]), tag, int(cd["tier"]), str(cd.get("drivetrain", "RWD")), float(cd.get("base_hp", 120.0)), float(cd.get("base_weight", 1100.0))
 				]
 				if is_sel:
 					BeamNG.style_btn_active(cb, BeamNG.ORANGE, 5)
