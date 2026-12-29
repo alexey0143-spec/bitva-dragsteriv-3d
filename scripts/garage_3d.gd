@@ -55,6 +55,7 @@ var specs_widget: BeamNG.GarageSpecsWidget = null
 func _ready() -> void:
 	sub_bar.columns = 5
 	_build_3d_showroom_props()
+	_build_menu_button()
 	_build_distance_selector()
 	_build_map_selector()
 	_apply_static_ui_theme()
@@ -72,6 +73,23 @@ func _ready() -> void:
 
 	_build_category_buttons()
 	_refresh_all(true)
+
+func _build_menu_button() -> void:
+	var top_hbox: HBoxContainer = tier_badge.get_parent() as HBoxContainer
+	if top_hbox == null:
+		return
+	var mbtn: Button = Button.new()
+	mbtn.name = "BackMenuBtn"
+	mbtn.text = "← МЕНЮ"
+	mbtn.custom_minimum_size = Vector2(88.0, 32.0)
+	mbtn.add_theme_font_size_override("font_size", 13)
+	BeamNG.style_btn(mbtn, BeamNG.BG_BTN, BeamNG.BORDER_BRIGHT, 5)
+	mbtn.pressed.connect(_on_back_to_menu)
+	top_hbox.add_child(mbtn)
+	top_hbox.move_child(mbtn, 0)
+
+func _on_back_to_menu() -> void:
+	get_tree().change_scene_to_file("res://scenes/main_menu.tscn")
 
 func _build_distance_selector() -> void:
 	var row: HBoxContainer = HBoxContainer.new()
