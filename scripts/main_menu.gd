@@ -477,12 +477,12 @@ func _update_subtitle() -> void:
 	subtitle_lbl.text = "Траса: %s  •  Вільна гра: %s (%s)" % [str(md["name"]), str(cd["name"]), cfg_s]
 
 func _on_career_pressed() -> void:
-	get_tree().change_scene_to_file("res://scenes/garage_3d.tscn")
+	get_tree().change_scene_to_file.call_deferred("res://scenes/garage_3d.tscn")
 
 func _on_freeroam_pressed() -> void:
 	var path: String = "res://scenes/freeroam_3d.tscn"
 	if ResourceLoader.exists(path):
-		get_tree().change_scene_to_file(path)
+		get_tree().change_scene_to_file.call_deferred(path)
 	else:
 		_show_toast("Режим завантажується...")
 
@@ -556,7 +556,7 @@ func _rebuild_modal_content() -> void:
 				cb.add_theme_font_size_override("font_size", 14)
 				var tag: String = " [ОБРАНО]" if is_sel else ""
 				cb.text = "%s%s\nТир %d  •  %.0f кг  •  Відкрито для Вільної гри" % [
-					str(cd["name"]), tag, int(cd["tier"]), float(cd["weight"])
+					str(cd["name"]), tag, int(cd["tier"]), float(cd.get("base_weight", 1100.0))
 				]
 				if is_sel:
 					BeamNG.style_btn_active(cb, BeamNG.ORANGE, 5)
@@ -625,13 +625,11 @@ func _on_pick_map(mid: String) -> void:
 
 func _on_pick_freeroam_car(cid: String) -> void:
 	GameManager.set_freeroam_car(cid, GameManager.freeroam_max_tune)
-	_spawn_bg_car()
 	_update_subtitle()
 	_rebuild_modal_content()
 
 func _on_pick_car_tune(max_tune: bool) -> void:
 	GameManager.set_freeroam_car(GameManager.freeroam_car_id, max_tune)
-	_spawn_bg_car()
 	_update_subtitle()
 	_rebuild_modal_content()
 

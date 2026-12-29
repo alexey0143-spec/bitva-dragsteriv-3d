@@ -89,7 +89,7 @@ func _build_menu_button() -> void:
 	top_hbox.move_child(mbtn, 0)
 
 func _on_back_to_menu() -> void:
-	get_tree().change_scene_to_file("res://scenes/main_menu.tscn")
+	get_tree().change_scene_to_file.call_deferred("res://scenes/main_menu.tscn")
 
 func _build_distance_selector() -> void:
 	var row: HBoxContainer = HBoxContainer.new()
