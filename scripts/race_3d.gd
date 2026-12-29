@@ -89,6 +89,9 @@ var b_speed: float = 0.0
 var b_slip_ratio: float = 0.0
 var b_finished: bool = false
 var b_finish_time: float = 0.0
+var b_nos_used: bool = false
+var b_nos_left: float = 0.0
+var b_nos_hp: float = 0.0
 
 var gas_held: bool = false
 var clutch_held: bool = false
@@ -296,6 +299,9 @@ func _setup_bot() -> void:
 		need_slick_grip = 1.05
 	b_grip = float(cdata["base_grip"]) + need_slick_grip
 	b_cd_area = float(cdata["drag_cd"]) * float(cdata.get("frontal_area", 2.05))
+	b_nos_used = false
+	b_nos_left = 1.4 if b_hp >= 350.0 else 0.0
+	b_nos_hp = b_hp * 0.22 if b_hp >= 350.0 else 0.0
 
 	var bot_specs: Dictionary = {
 		"car_model": str(cdata["model"]),
@@ -1026,6 +1032,7 @@ func _physics_process(delta: float) -> void:
 
 	var nos_firing: bool = nos_held and gas_held and p_nos_left > 0.0 and not clutch_held and not p_finished
 	player_car.set_nos_flames(nos_firing)
+	bot_car.set_nos_flames(b_nos_used and b_nos_left > 0.0 and not b_finished)
 	if not p_finished and gas_held and p_rpm >= float(specs["redline"]) - 50.0 and _staging_pop_cd <= 0.0:
 		_staging_pop_cd = 0.18
 		player_car.trigger_backfire(0.06)
@@ -1326,8 +1333,16 @@ func _substep_bot(dt: float) -> void:
 		bot_car.position.z += b_speed * dt
 		return
 
+	# Незалежний NOS бота (один раз на середині дистанції для середніх/високих тирів)
+	if not b_nos_used and b_nos_hp > 0.0 and bot_car.position.z >= race_distance_m * 0.5:
+		b_nos_used = true
+	var eff_b_hp: float = b_hp
+	if b_nos_used and b_nos_left > 0.0:
+		eff_b_hp += b_nos_hp
+		b_nos_left = maxf(0.0, b_nos_left - dt)
+
 	# Реальна потужносна та зачіпна фізика бота: P_watts = HP * 745.7 * dt_eff -> F = P / v, обмежена F_grip з переносом ваги
-	var bot_power_w: float = b_hp * 745.7 * 0.89
+	var bot_power_w: float = eff_b_hp * 745.7 * 0.89
 	var eff_v: float = maxf(4.2, b_speed)
 	var power_force: float = bot_power_w / eff_v
 	var grip_force_b: float = b_grip * 0.94 * b_weight * GRAVITY * 0.66
@@ -1361,9 +1376,9 @@ func _update_camera(delta: float) -> void:
 
 	# Динамічний зум FOV камери при прискоренні та активації закису азоту (NOS)
 	var nos_on: bool = nos_held and gas_held and p_nos_left > 0.0 and not clutch_held and not p_finished
-	var accel_kick: float = clampf(p_accel * 0.34, -2.5, 5.5) if green_light else 0.0
-	var nos_kick: float = 7.5 if nos_on else 0.0
-	var target_fov: float = clampf(50.0 + p_speed * 0.20 + accel_kick + nos_kick, 48.0, 82.0)
+	var accel_kick: float = clampf(p_accel * 0.22, -1.5, 3.0) if green_light else 0.0
+	var nos_kick: float = 2.5 if nos_on else 0.0
+	var target_fov: float = clampf(50.0 + p_speed * 0.16 + accel_kick + nos_kick, 48.0, 74.0)
 	cam.fov = lerpf(cam.fov, target_fov, clampf(delta * 6.5, 0.0, 1.0))
 
 func _on_shift_up() -> void:

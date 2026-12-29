@@ -3,6 +3,7 @@ extends Node3D
 const GameData = preload("res://scripts/game_data.gd")
 const UITheme = preload("res://scripts/ui_theme.gd")
 const BeamNG = preload("res://scripts/beamng_hud.gd")
+const UIHelpers = preload("res://scripts/ui_helpers.gd")
 
 @onready var studio_root: Node3D = $StudioRoot
 @onready var car_anchor: CarAssembler3D = $CarAnchor
@@ -34,6 +35,7 @@ const BeamNG = preload("res://scripts/beamng_hud.gd")
 @onready var tab_cars: Button = $UI/Root/RightPanel/RightVBox/TabsBar/TabCars
 @onready var tab_tourneys: Button = $UI/Root/RightPanel/RightVBox/TabsBar/TabTourneys
 @onready var sub_bar: GridContainer = $UI/Root/RightPanel/RightVBox/SubBar
+@onready var right_scroll: ScrollContainer = $UI/Root/RightPanel/RightVBox/Scroll
 @onready var content_vbox: VBoxContainer = $UI/Root/RightPanel/RightVBox/Scroll/ContentVBox
 
 var orbit_yaw: float = 0.65
@@ -54,6 +56,7 @@ var specs_widget: BeamNG.GarageSpecsWidget = null
 
 func _ready() -> void:
 	sub_bar.columns = 5
+	UIHelpers.setup_mobile_scroll(right_scroll)
 	_build_3d_showroom_props()
 	_build_menu_button()
 	_build_distance_selector()
@@ -914,7 +917,7 @@ func _rebuild_right_list(specs: Dictionary) -> void:
 		fd_sl.max_value = 5.20
 		fd_sl.step = 0.05
 		fd_sl.value = float(specs["final_drive"])
-		fd_sl.custom_minimum_size = Vector2(0.0, 38.0)
+		UIHelpers.style_mobile_slider(fd_sl)
 		fd_sl.value_changed.connect(_on_final_drive_changed.bind(lbl1))
 		content_vbox.add_child(fd_sl)
 
@@ -927,7 +930,7 @@ func _rebuild_right_list(specs: Dictionary) -> void:
 		psi_sl.max_value = 35.0
 		psi_sl.step = 0.5
 		psi_sl.value = float(specs["tire_psi"])
-		psi_sl.custom_minimum_size = Vector2(0.0, 38.0)
+		UIHelpers.style_mobile_slider(psi_sl)
 		psi_sl.value_changed.connect(_on_tire_psi_changed.bind(lbl2))
 		content_vbox.add_child(psi_sl)
 
