@@ -137,6 +137,7 @@ func _load_car(car_id: String, max_tune: bool) -> void:
 		"parachute": max_tune
 	}
 	car_mesh.build_car(specs)
+	car_mesh.set_night_headlights(GameManager.selected_map_id == "night_highway", true)
 
 func _reset_car() -> void:
 	car_body.position = Vector3(0.0, 0.2, 0.0)
@@ -181,6 +182,9 @@ func _add_mm(parent: Node3D, sz: Vector3, mat: Material, xfs: Array[Transform3D]
 		mm.set_instance_transform(i, xfs[i])
 	var mmi: MultiMeshInstance3D = MultiMeshInstance3D.new()
 	mmi.multimesh = mm
+	mmi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	mmi.visibility_range_end = 520.0
+	mmi.visibility_range_end_margin = 35.0
 	parent.add_child(mmi)
 
 func _mat(col: Color, rough: float = 0.85, met: float = 0.0, emit: Color = Color(0, 0, 0), emit_e: float = 0.0) -> StandardMaterial3D:
@@ -201,24 +205,24 @@ func _build_map(map_id: String) -> void:
 
 	var cfgs: Dictionary = {
 		"drag_strip": {
-			"top": Color(0.20, 0.48, 0.84), "hor": Color(0.66, 0.80, 0.94), "fog": Color(0.66, 0.78, 0.90), "fd": 0.0007,
-			"sun_c": Color(1.0, 0.97, 0.90), "sun_e": 1.25, "sun_r": Vector3(-48.0, 35.0, 0.0), "amb": 0.82,
-			"road": Color(0.14, 0.145, 0.16), "rr": 0.78, "gnd": Color(0.16, 0.22, 0.13), "rw": 20.0
+			"top": Color(0.16, 0.32, 0.62), "hor": Color(0.98, 0.64, 0.34), "fog": Color(0.94, 0.66, 0.38), "fd": 0.0009,
+			"sun_c": Color(1.0, 0.74, 0.44), "sun_e": 1.40, "sun_r": Vector3(-16.0, 32.0, 0.0), "amb": 0.76,
+			"road": Color(0.13, 0.135, 0.15), "rr": 0.76, "gnd": Color(0.18, 0.22, 0.12), "rw": 20.0
 		},
 		"night_highway": {
-			"top": Color(0.015, 0.025, 0.065), "hor": Color(0.05, 0.07, 0.14), "fog": Color(0.05, 0.07, 0.14), "fd": 0.0014,
-			"sun_c": Color(0.58, 0.72, 1.0), "sun_e": 0.36, "sun_r": Vector3(-42.0, 28.0, 0.0), "amb": 0.44,
-			"road": Color(0.08, 0.085, 0.11), "rr": 0.32, "gnd": Color(0.03, 0.035, 0.055), "rw": 22.0
+			"top": Color(0.008, 0.014, 0.038), "hor": Color(0.035, 0.055, 0.12), "fog": Color(0.04, 0.06, 0.13), "fd": 0.0014,
+			"sun_c": Color(0.54, 0.70, 1.0), "sun_e": 0.28, "sun_r": Vector3(-40.0, 28.0, 0.0), "amb": 0.38,
+			"road": Color(0.07, 0.075, 0.10), "rr": 0.22, "gnd": Color(0.025, 0.030, 0.048), "rw": 22.0
 		},
 		"airfield": {
-			"top": Color(0.24, 0.28, 0.48), "hor": Color(0.95, 0.52, 0.24), "fog": Color(0.88, 0.52, 0.28), "fd": 0.0010,
-			"sun_c": Color(1.0, 0.68, 0.36), "sun_e": 1.18, "sun_r": Vector3(-16.0, -32.0, 0.0), "amb": 0.75,
-			"road": Color(0.46, 0.45, 0.43), "rr": 0.88, "gnd": Color(0.28, 0.26, 0.16), "rw": 28.0
+			"top": Color(0.15, 0.44, 0.86), "hor": Color(0.74, 0.85, 0.96), "fog": Color(0.76, 0.85, 0.95), "fd": 0.0007,
+			"sun_c": Color(1.0, 0.98, 0.94), "sun_e": 1.44, "sun_r": Vector3(-48.0, -30.0, 0.0), "amb": 0.82,
+			"road": Color(0.46, 0.45, 0.43), "rr": 0.85, "gnd": Color(0.24, 0.28, 0.16), "rw": 28.0
 		},
 		"desert_road": {
-			"top": Color(0.22, 0.54, 0.86), "hor": Color(0.92, 0.80, 0.58), "fog": Color(0.88, 0.75, 0.54), "fd": 0.0008,
-			"sun_c": Color(1.0, 0.94, 0.80), "sun_e": 1.48, "sun_r": Vector3(-52.0, 22.0, 0.0), "amb": 0.92,
-			"road": Color(0.24, 0.22, 0.20), "rr": 0.88, "gnd": Color(0.76, 0.60, 0.38), "rw": 18.0
+			"top": Color(0.20, 0.50, 0.84), "hor": Color(0.95, 0.78, 0.52), "fog": Color(0.92, 0.74, 0.48), "fd": 0.0011,
+			"sun_c": Color(1.0, 0.92, 0.74), "sun_e": 1.56, "sun_r": Vector3(-54.0, 24.0, 0.0), "amb": 0.90,
+			"road": Color(0.22, 0.20, 0.185), "rr": 0.85, "gnd": Color(0.78, 0.61, 0.38), "rw": 18.0
 		}
 	}
 	var cfg: Dictionary = cfgs.get(map_id, cfgs["drag_strip"]) as Dictionary
@@ -235,17 +239,16 @@ func _build_map(map_id: String) -> void:
 	env.sky = sky
 	env.ambient_light_source = Environment.AMBIENT_SOURCE_SKY
 	env.ambient_light_energy = float(cfg["amb"])
-	env.tonemap_mode = Environment.TONE_MAPPER_FILMIC
 	env.fog_enabled = true
 	env.fog_light_color = cfg["fog"] as Color
 	env.fog_density = float(cfg["fd"])
-	env.glow_enabled = GameManager.graphics_quality == "high"
-	world_env.environment = env
-
 	sun_light.light_color = cfg["sun_c"] as Color
 	sun_light.light_energy = float(cfg["sun_e"])
 	sun_light.rotation_degrees = cfg["sun_r"] as Vector3
-	sun_light.shadow_enabled = GameManager.graphics_quality != "low"
+	GameManager.configure_cinematic_environment(env, sun_light, null, 1.12 if map_id == "night_highway" else 1.05)
+	world_env.environment = env
+	if car_mesh != null:
+		car_mesh.set_night_headlights(map_id == "night_highway", true)
 
 	var gnd_mat: StandardMaterial3D = _mat(cfg["gnd"] as Color, 0.96)
 	var road_mat: StandardMaterial3D = _mat(cfg["road"] as Color, float(cfg["rr"]), 0.08 if map_id == "night_highway" else 0.0)
@@ -675,6 +678,7 @@ func _physics_process(delta: float) -> void:
 	if GameManager.freeroam_gearbox != "manual":
 		if rpm > redline * 0.91 and gear < GEAR_RATIOS.size() and v_fwd > 2.0:
 			gear += 1
+			car_mesh.trigger_backfire(0.12)
 		elif rpm < redline * 0.42 and gear > 1:
 			gear -= 1
 
@@ -720,7 +724,8 @@ func _physics_process(delta: float) -> void:
 	car_pivot.rotation = Vector3(pitch_vis, 0.0, roll_vis)
 
 	slip_val = clampf((absf(v_lat) / 14.0) + (0.45 if (hbrk and spd > 4.0) else 0.0) + (0.25 if (gas > 0.5 and spd < 12.0 and hp > 350.0) else 0.0), 0.0, 1.0)
-	car_mesh.spin_wheels_step(v_fwd, slip_val, delta)
+	var vis_steer: float = clampf(steer_cur * 0.24, -0.52, 0.52)
+	car_mesh.spin_wheels(delta, v_fwd, slip_val, vis_steer)
 	car_mesh.set_nos_flames(nos_on)
 	var smoking: bool = on_floor and slip_val > 0.28 and spd > 2.5
 	smoke_l.emitting = smoking
