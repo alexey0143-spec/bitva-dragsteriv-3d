@@ -333,6 +333,29 @@ func record_best_time(t: float) -> void:
 		cfg["best_time"] = t
 		save_game()
 
+func get_quick_race_reward(distance_m: int) -> int:
+	var car: Dictionary = get_current_car()
+	var tier: int = clampi(int(car.get("tier", 1)), 1, 5)
+	var base: float = 250.0
+	if tier == 2:
+		base = 550.0
+	elif tier == 3:
+		base = 1100.0
+	elif tier == 4:
+		base = 2000.0
+	elif tier >= 5:
+		base = 3500.0
+	var mult: float = 1.0
+	if distance_m <= 150:
+		mult = 0.8
+	elif distance_m <= 750:
+		mult = 1.0
+	elif distance_m <= 1500:
+		mult = 1.25
+	else:
+		mult = 1.5
+	return int(round((base * mult) / 10.0)) * 10
+
 func get_selected_tournament() -> Dictionary:
 	for t: Variant in GameData.TOURNAMENTS:
 		if t is Dictionary:

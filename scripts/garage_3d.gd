@@ -740,7 +740,8 @@ func _refresh_all(rebuild_3d: bool) -> void:
 	else:
 		race_btn.disabled = false
 		if tid_cur == "free":
-			race_btn.text = "НА СТАРТ (%s)  •  Вільний заїзд ($0)  ->" % dist_lbl
+			var q_prize: int = GameManager.get_quick_race_reward(int(round(GameManager.selected_distance_m)))
+			race_btn.text = "Звичайний заїзд (%s)  •  Приз: +$%d  ->" % [dist_lbl, q_prize]
 		elif already_paid:
 			race_btn.text = "ПРОДОВЖИТИ ТУРНІР (%s)  •  Раунд %d/%d  ->" % [dist_lbl, GameManager.tournament_round, rnds_total]
 		else:

@@ -1427,6 +1427,8 @@ func _finish_player() -> void:
 	p_finished = true
 	p_finish_time = race_time
 	p_trap_kmh = p_speed * 3.6
+	var prev_best: float = GameManager.get_best_time_for_distance(race_distance_m)
+	var is_new_record: bool = (prev_best == 0.0 or p_finish_time < prev_best)
 	GameManager.record_best_time(p_finish_time)
 
 	var won: bool = (not b_finished) or (p_finish_time <= b_finish_time)
@@ -1440,7 +1442,19 @@ func _finish_player() -> void:
 		restart_btn.disabled = false
 		restart_btn.text = "ЩЕ РАЗ ($0)"
 		garage_btn.text = "В ГАРАЖ"
-		var res_free: String = "ФІНІШ ПЕРШИМ! ($0 — Тренування)" if won else "ПОРАЗКА ($0 — Тренування)"
+		var res_free: String = "ПОРАЗКА — НАГОРОДА: $0"
+		if won:
+			var base_prize: int = GameManager.get_quick_race_reward(int(round(race_distance_m)))
+			var rec_bonus: int = 0
+			if is_new_record:
+				rec_bonus = int(round((float(base_prize) * 0.20) / 10.0)) * 10
+			var total_prize: int = base_prize + rec_bonus
+			GameManager.money += total_prize
+			GameManager.save_game()
+			if rec_bonus > 0:
+				res_free = "ПЕРЕМОГА! НАГОРОДА: +$%d (+$%d РЕКОРД!)" % [total_prize, rec_bonus]
+			else:
+				res_free = "ПЕРЕМОГА! НАГОРОДА: +$%d" % total_prize
 		status_lbl.text = "%s\n%s" % [res_free, tele_line]
 	elif won:
 		if cur_round < total_rounds:
