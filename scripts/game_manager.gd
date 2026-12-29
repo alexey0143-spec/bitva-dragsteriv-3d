@@ -30,6 +30,7 @@ func _ready() -> void:
 	load_game()
 	load_settings()
 	_setup_fps_overlay()
+	apply_viewport_quality()
 
 func _process(_delta: float) -> void:
 	if _fps_label != null and _fps_label.visible:
@@ -457,7 +458,87 @@ func set_graphics_quality(quality: String) -> void:
 	if quality != "low" and quality != "medium" and quality != "high":
 		quality = "medium"
 	graphics_quality = quality
+	apply_viewport_quality()
 	save_settings()
+
+func apply_viewport_quality() -> void:
+	var vp: Viewport = get_viewport()
+	if vp == null:
+		return
+	if graphics_quality == "low":
+		vp.scaling_3d_scale = 0.75
+		vp.msaa_3d = Viewport.MSAA_DISABLED
+	elif graphics_quality == "high":
+		vp.scaling_3d_scale = 1.0
+		vp.msaa_3d = Viewport.MSAA_2X
+	else:
+		vp.scaling_3d_scale = 0.85
+		vp.msaa_3d = Viewport.MSAA_DISABLED
+
+func get_particle_amount(base_amount: int) -> int:
+	if graphics_quality == "low":
+		return clampi(int(float(base_amount) * 0.5), 2, base_amount)
+	return base_amount
+
+func configure_cinematic_environment(env: Environment, sun: DirectionalLight3D, probe: ReflectionProbe = null, exposure: float = 1.05) -> void:
+	apply_viewport_quality()
+	if env != null:
+		env.tonemap_mode = Environment.TONE_MAPPER_ACES
+		env.tonemap_exposure = exposure
+		env.tonemap_white = 6.0
+		env.adjustment_enabled = true
+		env.adjustment_contrast = 1.08
+		env.adjustment_saturation = 1.12
+		env.adjustment_brightness = 1.0
+		if graphics_quality == "low":
+			env.glow_enabled = false
+		elif graphics_quality == "high":
+			env.glow_enabled = true
+			env.glow_blend_mode = Environment.GLOW_BLEND_MODE_SCREEN
+			env.glow_hdr_threshold = 1.05
+			env.glow_intensity = 0.45
+			env.glow_bloom = 0.15
+		else:
+			env.glow_enabled = true
+			env.glow_blend_mode = Environment.GLOW_BLEND_MODE_SCREEN
+			env.glow_hdr_threshold = 1.08
+			env.glow_intensity = 0.34
+			env.glow_bloom = 0.11
+
+	if sun != null:
+		if graphics_quality == "low":
+			sun.shadow_enabled = false
+		elif graphics_quality == "high":
+			sun.shadow_enabled = true
+			sun.directional_shadow_mode = DirectionalLight3D.SHADOW_PARALLEL_2_SPLITS
+			sun.directional_shadow_max_distance = 95.0
+			sun.shadow_blur = 1.15
+			sun.shadow_bias = 0.04
+			sun.shadow_normal_bias = 1.4
+		else:
+			sun.shadow_enabled = true
+			sun.directional_shadow_mode = DirectionalLight3D.SHADOW_ORTHOGONAL
+			sun.directional_shadow_max_distance = 55.0
+			sun.shadow_blur = 1.45
+			sun.shadow_bias = 0.05
+			sun.shadow_normal_bias = 1.6
+
+	if probe != null:
+		probe.update_mode = ReflectionProbe.UPDATE_ONCE
+		probe.box_projection = true
+		probe.enable_shadows = false
+		if graphics_quality == "low":
+			probe.mesh_lod_threshold = 8.0
+			probe.max_distance = 16.0
+			probe.intensity = 0.62
+		elif graphics_quality == "high":
+			probe.mesh_lod_threshold = 1.0
+			probe.max_distance = 36.0
+			probe.intensity = 0.92
+		else:
+			probe.mesh_lod_threshold = 2.5
+			probe.max_distance = 24.0
+			probe.intensity = 0.78
 
 func set_show_fps(enabled: bool) -> void:
 	show_fps = enabled

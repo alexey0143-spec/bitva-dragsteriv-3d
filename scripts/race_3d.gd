@@ -3,6 +3,8 @@ extends Node3D
 const GameData = preload("res://scripts/game_data.gd")
 const UITheme = preload("res://scripts/ui_theme.gd")
 const BeamNG = preload("res://scripts/beamng_hud.gd")
+const ASPHALT_SHADER: Shader = preload("res://shaders/asphalt_pbr.gdshader")
+const CAM_LABELS: Array[String] = ["КАМ: ЗБОКУ", "КАМ: ЗЗАДУ", "КАМ: КРИЛО"]
 const BRAKE_ZONE_M: float = 350.0
 const GRAVITY: float = 9.81
 const AIR_DENSITY: float = 1.225
@@ -84,6 +86,7 @@ var b_weight: float = 1150.0
 var b_grip: float = 1.0
 var b_cd_area: float = 0.72
 var b_speed: float = 0.0
+var b_slip_ratio: float = 0.0
 var b_finished: bool = false
 var b_finish_time: float = 0.0
 
@@ -97,9 +100,10 @@ var green_light: bool = false
 var race_time: float = 0.0
 var feedback_timer: float = 0.0
 var _last_ui_dt: float = 0.016
+var _staging_pop_cd: float = 0.0
 
-var smoke_left: CPUParticles3D = null
-var smoke_right: CPUParticles3D = null
+var smoke_left: GPUParticles3D = null
+var smoke_right: GPUParticles3D = null
 var tacho_widget: BeamNG.TachoWidget = null
 var pedals_widget: BeamNG.PedalsEngineWidget = null
 static var _road_tex_cache: Dictionary = {}
@@ -124,10 +128,14 @@ func _ready() -> void:
 
 	cam.far = maxf(1600.0, race_distance_m + BRAKE_ZONE_M + 600.0)
 
+	var cur_map: String = GameManager.selected_map_id
 	_apply_hud_theme()
-	_build_track_environment(GameManager.selected_map_id, race_distance_m + BRAKE_ZONE_M)
+	_build_track_environment(cur_map, race_distance_m + BRAKE_ZONE_M)
 	player_car.build_car(specs)
 	_setup_bot()
+	var is_night: bool = (cur_map == "night_highway")
+	player_car.set_night_headlights(is_night, true)
+	bot_car.set_night_headlights(is_night, false)
 	_setup_tire_smoke()
 	_build_gearbox()
 
@@ -246,7 +254,7 @@ func _on_go_garage() -> void:
 	# Якщо гравець виходить достроково посеред турніру — внесок згорає, виплата $0
 	if GameManager.tournament_fee_paid:
 		GameManager.forfeit_or_lose_tournament()
-	get_tree().change_scene_to_file("res://scenes/garage_3d.tscn")
+	get_tree().change_scene_to_file.call_deferred("res://scenes/garage_3d.tscn")
 
 func _setup_bot() -> void:
 	var min_h: float = float(tourney.get("min_hp", 0))
@@ -301,40 +309,127 @@ func _setup_bot() -> void:
 	}
 	bot_car.build_car(bot_specs)
 
+static func _get_smoke_puff_tex() -> Texture2D:
+	if _road_tex_cache.has("smoke_puff"):
+		return _road_tex_cache["smoke_puff"] as Texture2D
+	var fn: FastNoiseLite = FastNoiseLite.new()
+	fn.noise_type = FastNoiseLite.TYPE_SIMPLEX_SMOOTH
+	fn.frequency = 0.08
+	fn.seed = 331
+	var nimg: Image = fn.get_image(64, 64, false, false, false)
+	var img: Image = Image.create(64, 64, false, Image.FORMAT_RGBA8)
+	for y: int in range(64):
+		var dy: float = (float(y) / 63.0) * 2.0 - 1.0
+		for x: int in range(64):
+			var dx: float = (float(x) / 63.0) * 2.0 - 1.0
+			var rad: float = clampf(1.0 - sqrt(dx * dx + dy * dy), 0.0, 1.0)
+			var nv: float = 0.65 + 0.35 * nimg.get_pixel(x, y).r
+			var a: float = pow(rad, 1.5) * nv
+			img.set_pixel(x, y, Color(0.92, 0.93, 0.96, a))
+	var tex: ImageTexture = ImageTexture.create_from_image(img)
+	_road_tex_cache["smoke_puff"] = tex
+	return tex
+
+static func _get_halo_tex() -> Texture2D:
+	if _road_tex_cache.has("lamp_halo"):
+		return _road_tex_cache["lamp_halo"] as Texture2D
+	var img: Image = Image.create(64, 64, false, Image.FORMAT_RGBA8)
+	for y: int in range(64):
+		var dy: float = (float(y) / 63.0) * 2.0 - 1.0
+		for x: int in range(64):
+			var dx: float = (float(x) / 63.0) * 2.0 - 1.0
+			var d: float = clampf(1.0 - sqrt(dx * dx + dy * dy), 0.0, 1.0)
+			img.set_pixel(x, y, Color(1.0, 1.0, 1.0, pow(d, 2.2) * 0.72))
+	var tex: ImageTexture = ImageTexture.create_from_image(img)
+	_road_tex_cache["lamp_halo"] = tex
+	return tex
+
+static func _get_pbr_grain_tex() -> Texture2D:
+	if _road_tex_cache.has("pbr_grain"):
+		return _road_tex_cache["pbr_grain"] as Texture2D
+	var fn_fine: FastNoiseLite = FastNoiseLite.new()
+	fn_fine.noise_type = FastNoiseLite.TYPE_SIMPLEX_SMOOTH
+	fn_fine.frequency = 0.22
+	fn_fine.seed = 701
+	var img_f: Image = fn_fine.get_seamless_image(128, 128)
+
+	var fn_mac: FastNoiseLite = FastNoiseLite.new()
+	fn_mac.noise_type = FastNoiseLite.TYPE_SIMPLEX_SMOOTH
+	fn_mac.frequency = 0.045
+	fn_mac.seed = 1207
+	var img_m: Image = fn_mac.get_seamless_image(128, 128)
+
+	var out: Image = Image.create(128, 128, false, Image.FORMAT_RGB8)
+	for y: int in range(128):
+		var y2: int = (y + 3) % 128
+		for x: int in range(128):
+			var x2: int = (x + 3) % 128
+			var r: float = img_f.get_pixel(x, y).r
+			var g: float = img_f.get_pixel(x2, y2).r
+			var b: float = img_m.get_pixel(x, y).r
+			out.set_pixel(x, y, Color(r, g, b, 1.0))
+	var tex: ImageTexture = ImageTexture.create_from_image(out)
+	_road_tex_cache["pbr_grain"] = tex
+	return tex
+
+static func _get_sand_normal_tex() -> Texture2D:
+	if _road_tex_cache.has("sand_norm"):
+		return _road_tex_cache["sand_norm"] as Texture2D
+	var fn: FastNoiseLite = FastNoiseLite.new()
+	fn.noise_type = FastNoiseLite.TYPE_SIMPLEX_SMOOTH
+	fn.frequency = 0.085
+	fn.seed = 553
+	var img: Image = fn.get_seamless_image(128, 128)
+	img.bump_map_to_normal_map(2.4)
+	var tex: ImageTexture = ImageTexture.create_from_image(img)
+	_road_tex_cache["sand_norm"] = tex
+	return tex
+
 func _setup_tire_smoke() -> void:
-	var sm: SphereMesh = SphereMesh.new()
-	sm.radius = 0.24
-	sm.height = 0.48
-	sm.radial_segments = 6
-	sm.rings = 4
+	var qm: QuadMesh = QuadMesh.new()
+	qm.size = Vector2(0.85, 0.85)
 	var mat: StandardMaterial3D = StandardMaterial3D.new()
 	mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
 	mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
 	mat.vertex_color_use_as_albedo = true
-	mat.albedo_color = Color(0.86, 0.86, 0.90, 0.55)
-	sm.material = mat
+	mat.billboard_mode = BaseMaterial3D.BILLBOARD_PARTICLES
+	mat.billboard_keep_scale = true
+	mat.depth_draw_mode = BaseMaterial3D.DEPTH_DRAW_DISABLED
+	mat.albedo_texture = _get_smoke_puff_tex()
+	qm.material = mat
 
 	var grad: Gradient = Gradient.new()
-	grad.add_point(0.0, Color(0.9, 0.9, 0.92, 0.55))
-	grad.add_point(1.0, Color(0.75, 0.75, 0.8, 0.0))
+	grad.set_color(0, Color(0.92, 0.93, 0.96, 0.56))
+	grad.set_color(1, Color(0.76, 0.78, 0.84, 0.0))
+	var grad_tex: GradientTexture1D = GradientTexture1D.new()
+	grad_tex.gradient = grad
 
-	var sides: Array[float] = [-0.9, 0.9]
+	var pmat: ParticleProcessMaterial = ParticleProcessMaterial.new()
+	pmat.emission_shape = ParticleProcessMaterial.EMISSION_SHAPE_BOX
+	pmat.emission_box_extents = Vector3(0.16, 0.06, 0.18)
+	pmat.direction = Vector3(0.0, 0.55, -1.0)
+	pmat.spread = 26.0
+	pmat.initial_velocity_min = 2.4
+	pmat.initial_velocity_max = 5.6
+	pmat.gravity = Vector3(0.0, 1.6, 0.0)
+	pmat.damping_min = 1.2
+	pmat.damping_max = 2.5
+	pmat.scale_min = 0.85
+	pmat.scale_max = 2.45
+	pmat.color_ramp = grad_tex
+
+	var amt: int = GameManager.get_particle_amount(20)
+	var sides: Array[float] = [-0.82, 0.82]
 	for side: float in sides:
-		var p: CPUParticles3D = CPUParticles3D.new()
-		p.mesh = sm
-		p.amount = 24
-		p.lifetime = 0.65
+		var p: GPUParticles3D = GPUParticles3D.new()
+		p.draw_pass_1 = qm
+		p.process_material = pmat
+		p.amount = amt
+		p.lifetime = 0.85
 		p.emitting = false
 		p.local_coords = false
-		p.direction = Vector3(0.0, 0.65, -1.0)
-		p.spread = 28.0
-		p.initial_velocity_min = 2.0
-		p.initial_velocity_max = 4.5
-		p.gravity = Vector3(0.0, 1.4, 0.0)
-		p.scale_amount_min = 0.7
-		p.scale_amount_max = 2.2
-		p.color_ramp = grad
-		p.position = Vector3(side, 0.18, -1.35)
+		p.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		p.position = Vector3(side, 0.18, -1.32)
 		player_car.add_child(p)
 		if side < 0.0:
 			smoke_right = p
@@ -354,7 +449,7 @@ static func _get_surface_tex(key: String, lo: float, hi: float, freq: float, gri
 	fn.noise_type = FastNoiseLite.TYPE_SIMPLEX_SMOOTH
 	fn.frequency = freq
 	fn.seed = key.hash() % 10000
-	var img: Image = fn.get_image(128, 128, false, false, false)
+	var img: Image = fn.get_seamless_image(128, 128)
 	for y: int in range(128):
 		for x: int in range(128):
 			var v: float = img.get_pixel(x, y).r
@@ -376,13 +471,17 @@ func _find_or_create_world_env() -> WorldEnvironment:
 	return we
 
 func _find_or_create_sun() -> DirectionalLight3D:
+	var main_sun: DirectionalLight3D = null
 	for c: Node in get_children():
-		if c is DirectionalLight3D:
-			return c as DirectionalLight3D
-	var dl: DirectionalLight3D = DirectionalLight3D.new()
-	dl.name = "RaceSun"
-	add_child(dl)
-	return dl
+		if c is DirectionalLight3D and main_sun == null:
+			main_sun = c as DirectionalLight3D
+		elif c is Light3D:
+			(c as Light3D).shadow_enabled = false
+	if main_sun == null:
+		main_sun = DirectionalLight3D.new()
+		main_sun.name = "RaceSun"
+		add_child(main_sun)
+	return main_sun
 
 func _configure_world_lighting(map_id: String) -> void:
 	var we: WorldEnvironment = _find_or_create_world_env()
@@ -391,59 +490,90 @@ func _configure_world_lighting(map_id: String) -> void:
 	var env: Environment = Environment.new()
 	env.background_mode = Environment.BG_SKY
 	env.ambient_light_source = Environment.AMBIENT_SOURCE_SKY
-	env.tonemap_mode = Environment.TONE_MAPPER_FILMIC
 	env.fog_enabled = true
+	var exposure: float = 1.05
 
 	if map_id == "night_highway":
-		sky_mat.sky_top_color = Color(0.015, 0.025, 0.065)
-		sky_mat.sky_horizon_color = Color(0.05, 0.07, 0.14)
-		sky_mat.ground_bottom_color = Color(0.015, 0.02, 0.03)
-		sky_mat.ground_horizon_color = Color(0.04, 0.055, 0.10)
-		env.ambient_light_energy = 0.42
-		env.fog_light_color = Color(0.05, 0.07, 0.14)
-		env.fog_density = 0.0016
-		sun.light_color = Color(0.58, 0.72, 1.0)
-		sun.light_energy = 0.34
-		sun.rotation_degrees = Vector3(-42.0, 28.0, 0.0)
+		# Глибока ніч, вологий асфальт та яскраві ореоли ліхтарів
+		sky_mat.sky_top_color = Color(0.008, 0.014, 0.038)
+		sky_mat.sky_horizon_color = Color(0.035, 0.055, 0.12)
+		sky_mat.ground_bottom_color = Color(0.010, 0.014, 0.024)
+		sky_mat.ground_horizon_color = Color(0.030, 0.045, 0.09)
+		env.ambient_light_energy = 0.38
+		env.fog_light_color = Color(0.04, 0.06, 0.13)
+		env.fog_density = 0.00145
+		env.fog_sky_affect = 0.25
+		sun.light_color = Color(0.54, 0.70, 1.0)
+		sun.light_energy = 0.28
+		sun.rotation_degrees = Vector3(-40.0, 28.0, 0.0)
+		exposure = 1.12
 	elif map_id == "airfield":
-		sky_mat.sky_top_color = Color(0.24, 0.28, 0.48)
-		sky_mat.sky_horizon_color = Color(0.95, 0.52, 0.24)
-		sky_mat.ground_bottom_color = Color(0.18, 0.14, 0.10)
-		sky_mat.ground_horizon_color = Color(0.65, 0.38, 0.20)
-		env.ambient_light_energy = 0.75
-		env.fog_light_color = Color(0.88, 0.52, 0.28)
-		env.fog_density = 0.0011
-		sun.light_color = Color(1.0, 0.68, 0.36)
-		sun.light_energy = 1.18
-		sun.rotation_degrees = Vector3(-16.0, -32.0, 0.0)
-	elif map_id == "desert_road":
-		sky_mat.sky_top_color = Color(0.22, 0.54, 0.86)
-		sky_mat.sky_horizon_color = Color(0.92, 0.80, 0.58)
-		sky_mat.ground_bottom_color = Color(0.52, 0.38, 0.22)
-		sky_mat.ground_horizon_color = Color(0.82, 0.68, 0.46)
-		env.ambient_light_energy = 0.92
-		env.fog_light_color = Color(0.88, 0.75, 0.54)
-		env.fog_density = 0.00085
-		sun.light_color = Color(1.0, 0.94, 0.80)
-		sun.light_energy = 1.50
-		sun.rotation_degrees = Vector3(-52.0, 22.0, 0.0)
-	else:
-		# Автодром (Драг-стрип) — ясний день
-		sky_mat.sky_top_color = Color(0.20, 0.48, 0.84)
-		sky_mat.sky_horizon_color = Color(0.66, 0.80, 0.94)
-		sky_mat.ground_bottom_color = Color(0.14, 0.17, 0.12)
-		sky_mat.ground_horizon_color = Color(0.46, 0.56, 0.64)
+		# Яскравий контрастний день, бетонні плити та легкий серпанок на горизонті
+		sky_mat.sky_top_color = Color(0.15, 0.44, 0.86)
+		sky_mat.sky_horizon_color = Color(0.74, 0.85, 0.96)
+		sky_mat.ground_bottom_color = Color(0.20, 0.20, 0.16)
+		sky_mat.ground_horizon_color = Color(0.62, 0.70, 0.78)
 		env.ambient_light_energy = 0.82
-		env.fog_light_color = Color(0.66, 0.78, 0.90)
-		env.fog_density = 0.00075
-		sun.light_color = Color(1.0, 0.97, 0.90)
-		sun.light_energy = 1.25
-		sun.rotation_degrees = Vector3(-48.0, 35.0, 0.0)
+		env.fog_light_color = Color(0.76, 0.85, 0.95)
+		env.fog_density = 0.00072
+		env.fog_sky_affect = 0.24
+		sun.light_color = Color(1.0, 0.98, 0.94)
+		sun.light_energy = 1.44
+		sun.rotation_degrees = Vector3(-48.0, -30.0, 0.0)
+		exposure = 1.03
+	elif map_id == "desert_road":
+		# Спекотне сонце, тепла пилова імла
+		sky_mat.sky_top_color = Color(0.20, 0.50, 0.84)
+		sky_mat.sky_horizon_color = Color(0.95, 0.78, 0.52)
+		sky_mat.ground_bottom_color = Color(0.52, 0.38, 0.22)
+		sky_mat.ground_horizon_color = Color(0.86, 0.68, 0.44)
+		env.ambient_light_energy = 0.90
+		env.fog_light_color = Color(0.92, 0.74, 0.48)
+		env.fog_density = 0.00115
+		env.fog_sky_affect = 0.38
+		sun.light_color = Color(1.0, 0.92, 0.74)
+		sun.light_energy = 1.58
+		sun.rotation_degrees = Vector3(-54.0, 24.0, 0.0)
+		exposure = 1.01
+	else:
+		# Автодром (Драг-стрип) — «золота година» (низьке тепле сонце, довгі тіні, тепла імла)
+		sky_mat.sky_top_color = Color(0.16, 0.32, 0.62)
+		sky_mat.sky_horizon_color = Color(0.98, 0.64, 0.34)
+		sky_mat.ground_bottom_color = Color(0.14, 0.14, 0.10)
+		sky_mat.ground_horizon_color = Color(0.76, 0.48, 0.26)
+		env.ambient_light_energy = 0.76
+		env.fog_light_color = Color(0.94, 0.66, 0.38)
+		env.fog_density = 0.00095
+		env.fog_sky_affect = 0.32
+		sun.light_color = Color(1.0, 0.74, 0.44)
+		sun.light_energy = 1.42
+		sun.rotation_degrees = Vector3(-15.0, 32.0, 0.0)
+		exposure = 1.06
 
 	var sky: Sky = Sky.new()
 	sky.sky_material = sky_mat
 	env.sky = sky
+	GameManager.configure_cinematic_environment(env, sun, null, exposure)
 	we.environment = env
+
+func _make_pbr_road_mat(base_col: Color, rough: float, rubber: float, mark_mode: int, edge_x: float, wetness: float, slabs: float, dust: float = 0.0) -> ShaderMaterial:
+	var sm: ShaderMaterial = ShaderMaterial.new()
+	sm.shader = ASPHALT_SHADER
+	sm.set_shader_parameter("grain_tex", _get_pbr_grain_tex())
+	sm.set_shader_parameter("base_color", base_col)
+	sm.set_shader_parameter("base_roughness", rough)
+	sm.set_shader_parameter("rubber_strength", rubber)
+	sm.set_shader_parameter("lane_offset", 3.0)
+	sm.set_shader_parameter("edge_line_x", edge_x)
+	sm.set_shader_parameter("marking_mode", mark_mode)
+	sm.set_shader_parameter("wetness", wetness)
+	sm.set_shader_parameter("slab_grid", slabs)
+	sm.set_shader_parameter("dust_edge", dust)
+	if mark_mode == 2:
+		sm.set_shader_parameter("line_center_color", Color(0.92, 0.93, 0.95, 1.0))
+	else:
+		sm.set_shader_parameter("line_center_color", Color(0.94, 0.76, 0.14, 1.0))
+	return sm
 
 func _make_road_mat(col: Color, rough: float, met: float, tex_key: String, freq: float, grid_step: int = 0) -> StandardMaterial3D:
 	var m: StandardMaterial3D = StandardMaterial3D.new()
@@ -455,7 +585,7 @@ func _make_road_mat(col: Color, rough: float, met: float, tex_key: String, freq:
 	m.albedo_texture = _get_surface_tex(tex_key, 0.78, 1.0, freq, grid_step)
 	return m
 
-func _add_multimesh_boxes(sz: Vector3, mat: Material, transforms: Array[Transform3D]) -> void:
+func _add_multimesh_boxes(sz: Vector3, mat: Material, transforms: Array[Transform3D], vis_end: float = 0.0, cast_sh: bool = false) -> void:
 	if transforms.is_empty():
 		return
 	var bm: BoxMesh = BoxMesh.new()
@@ -469,6 +599,41 @@ func _add_multimesh_boxes(sz: Vector3, mat: Material, transforms: Array[Transfor
 		mm.set_instance_transform(i, transforms[i])
 	var mmi: MultiMeshInstance3D = MultiMeshInstance3D.new()
 	mmi.multimesh = mm
+	if not cast_sh:
+		mmi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	if vis_end > 0.0:
+		mmi.visibility_range_end = vis_end
+		mmi.visibility_range_end_margin = 35.0
+	track_root.add_child(mmi)
+
+func _add_multimesh_halos(qsize: Vector2, halo_col: Color, energy: float, transforms: Array[Transform3D], vis_end: float = 420.0) -> void:
+	if transforms.is_empty():
+		return
+	var mat: StandardMaterial3D = StandardMaterial3D.new()
+	mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	mat.blend_mode = BaseMaterial3D.BLEND_MODE_ADD
+	mat.billboard_mode = BaseMaterial3D.BILLBOARD_ENABLED
+	mat.depth_draw_mode = BaseMaterial3D.DEPTH_DRAW_DISABLED
+	mat.albedo_color = halo_col
+	mat.albedo_texture = _get_halo_tex()
+	mat.emission_enabled = true
+	mat.emission = Color(halo_col.r, halo_col.g, halo_col.b)
+	mat.emission_energy_multiplier = energy
+	var qm: QuadMesh = QuadMesh.new()
+	qm.size = qsize
+	qm.material = mat
+	var mm: MultiMesh = MultiMesh.new()
+	mm.transform_format = MultiMesh.TRANSFORM_3D
+	mm.mesh = qm
+	mm.instance_count = transforms.size()
+	for i: int in range(transforms.size()):
+		mm.set_instance_transform(i, transforms[i])
+	var mmi: MultiMeshInstance3D = MultiMeshInstance3D.new()
+	mmi.multimesh = mm
+	mmi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	mmi.visibility_range_end = vis_end
+	mmi.visibility_range_end_margin = 35.0
 	track_root.add_child(mmi)
 
 func _build_track_environment(map_id: String, track_len: float) -> void:
@@ -485,29 +650,32 @@ func _build_track_environment(map_id: String, track_len: float) -> void:
 
 	var white_mat: StandardMaterial3D = StandardMaterial3D.new()
 	white_mat.albedo_color = Color(0.92, 0.92, 0.94)
-	var yellow_mat: StandardMaterial3D = StandardMaterial3D.new()
-	yellow_mat.albedo_color = Color(0.92, 0.76, 0.14)
+	white_mat.roughness = 0.55
 	var red_mat: StandardMaterial3D = StandardMaterial3D.new()
-	red_mat.albedo_color = Color(0.88, 0.14, 0.10)
+	red_mat.albedo_color = Color(0.90, 0.14, 0.10)
+	red_mat.emission_enabled = true
+	red_mat.emission = Color(0.95, 0.16, 0.08)
+	red_mat.emission_energy_multiplier = 1.35
 	var arch_pole_mat: StandardMaterial3D = StandardMaterial3D.new()
-	arch_pole_mat.albedo_color = Color(0.24, 0.26, 0.30)
-	arch_pole_mat.metallic = 0.7
+	arch_pole_mat.albedo_color = Color(0.22, 0.24, 0.28)
+	arch_pole_mat.metallic = 0.78
+	arch_pole_mat.roughness = 0.28
 
 	if map_id == "night_highway":
-		_build_map_night_highway(center_z, total_len, strip_end, white_mat, yellow_mat)
+		_build_map_night_highway(center_z, total_len, strip_end)
 	elif map_id == "airfield":
 		_build_map_airfield(center_z, total_len, strip_end, white_mat)
 	elif map_id == "desert_road":
-		_build_map_desert_road(center_z, total_len, strip_end, white_mat, yellow_mat)
+		_build_map_desert_road(center_z, total_len, strip_end)
 	else:
-		_build_map_drag_strip(center_z, total_len, strip_end, white_mat, yellow_mat, arch_pole_mat)
+		_build_map_drag_strip(center_z, total_len, strip_end, arch_pole_mat)
 
 	# Старт та фініш (спільні для всіх карт)
 	var mark_w: float = 20.0 if map_id == "airfield" else 13.6
-	_add_box_mesh(Vector3(0.0, 0.015, 0.0), Vector3(mark_w, 0.02, 0.45), white_mat)
-	_add_box_mesh(Vector3(0.0, 0.015, race_distance_m), Vector3(mark_w, 0.02, 1.5), white_mat)
+	_add_box_mesh(Vector3(0.0, 0.015, 0.0), Vector3(mark_w, 0.02, 0.45), white_mat, false)
+	_add_box_mesh(Vector3(0.0, 0.015, race_distance_m), Vector3(mark_w, 0.02, 1.5), white_mat, false)
 
-	# Арки дистанції (рідкий крок під обрану довжину + обов'язкова фінішна арка)
+	# Арки дистанції
 	var gate_step: int = 50
 	if race_distance_m >= 2000.0:
 		gate_step = 500
@@ -525,52 +693,40 @@ func _build_track_environment(map_id: String, track_len: float) -> void:
 	if finish_i % gate_step != 0:
 		_spawn_distance_arch(race_distance_m, true, red_mat)
 
-func _build_map_drag_strip(center_z: float, total_len: float, strip_end: float, white_mat: Material, yellow_mat: Material, pole_mat: Material) -> void:
-	var asphalt_mat: StandardMaterial3D = _make_road_mat(Color(0.14, 0.145, 0.16), 0.78, 0.0, "asphalt_drag", 0.25)
-	_add_box_mesh(Vector3(0.0, -0.05, center_z), Vector3(16.0, 0.1, total_len), asphalt_mat)
+func _build_map_drag_strip(center_z: float, total_len: float, strip_end: float, pole_mat: Material) -> void:
+	# Процедурний PBR-асфальт із липкими гумовими доріжками старту VHT та розміткою
+	var road_pbr: ShaderMaterial = _make_pbr_road_mat(Color(0.12, 0.125, 0.14), 0.76, 0.92, 0, 6.8, 0.0, 0.12, 0.0)
+	_add_box_mesh(Vector3(0.0, -0.05, center_z), Vector3(16.0, 0.1, total_len), road_pbr, false)
 
-	# Темні гумові сліди розгону у двох смугах
-	var rubber_mat: StandardMaterial3D = StandardMaterial3D.new()
-	rubber_mat.albedo_color = Color(0.06, 0.06, 0.07)
-	rubber_mat.roughness = 0.62
-	var rubber_len: float = minf(total_len - 20.0, race_distance_m + 60.0)
-	var rubber_cz: float = rubber_len * 0.5 - 5.0
-	_add_box_mesh(Vector3(-3.0, 0.006, rubber_cz), Vector3(2.2, 0.01, rubber_len), rubber_mat)
-	_add_box_mesh(Vector3(3.0, 0.006, rubber_cz), Vector3(2.2, 0.01, rubber_len), rubber_mat)
-
-	var ground_mat: StandardMaterial3D = _make_road_mat(Color(0.16, 0.22, 0.13), 0.96, 0.0, "grass_drag", 0.14)
-	_add_box_mesh(Vector3(-48.0, -0.10, center_z), Vector3(80.0, 0.1, total_len + 20.0), ground_mat)
-	_add_box_mesh(Vector3(48.0, -0.10, center_z), Vector3(80.0, 0.1, total_len + 20.0), ground_mat)
-
-	_add_box_mesh(Vector3(0.0, 0.01, center_z), Vector3(0.22, 0.02, total_len - 10.0), yellow_mat)
-	_add_box_mesh(Vector3(-6.8, 0.01, center_z), Vector3(0.20, 0.02, total_len - 10.0), white_mat)
-	_add_box_mesh(Vector3(6.8, 0.01, center_z), Vector3(0.20, 0.02, total_len - 10.0), white_mat)
+	var ground_mat: StandardMaterial3D = _make_road_mat(Color(0.18, 0.22, 0.12), 0.95, 0.0, "grass_drag", 0.14)
+	_add_box_mesh(Vector3(-48.0, -0.10, center_z), Vector3(80.0, 0.1, total_len + 20.0), ground_mat, false)
+	_add_box_mesh(Vector3(48.0, -0.10, center_z), Vector3(80.0, 0.1, total_len + 20.0), ground_mat, false)
 
 	# Бетонні бар'єри безпеки
 	var wall_mat: StandardMaterial3D = StandardMaterial3D.new()
-	wall_mat.albedo_color = Color(0.56, 0.58, 0.62)
-	wall_mat.roughness = 0.85
-	_add_box_mesh(Vector3(-8.4, 0.55, center_z), Vector3(0.7, 1.1, total_len), wall_mat)
-	_add_box_mesh(Vector3(8.4, 0.55, center_z), Vector3(0.7, 1.1, total_len), wall_mat)
+	wall_mat.albedo_color = Color(0.54, 0.55, 0.58)
+	wall_mat.roughness = 0.82
+	_add_box_mesh(Vector3(-8.4, 0.55, center_z), Vector3(0.7, 1.1, total_len), wall_mat, true)
+	_add_box_mesh(Vector3(8.4, 0.55, center_z), Vector3(0.7, 1.1, total_len), wall_mat, true)
 
 	# Світлофорна стартова арка (Christmas Tree gantry)
-	_add_box_mesh(Vector3(-8.8, 3.6, 8.0), Vector3(0.45, 7.2, 0.45), pole_mat)
-	_add_box_mesh(Vector3(8.8, 3.6, 8.0), Vector3(0.45, 7.2, 0.45), pole_mat)
-	_add_box_mesh(Vector3(0.0, 7.1, 8.0), Vector3(18.2, 0.65, 0.45), pole_mat)
-	_add_box_mesh(Vector3(0.0, 2.2, 8.0), Vector3(0.32, 3.8, 0.32), pole_mat)
+	_add_box_mesh(Vector3(-8.8, 3.6, 8.0), Vector3(0.45, 7.2, 0.45), pole_mat, true)
+	_add_box_mesh(Vector3(8.8, 3.6, 8.0), Vector3(0.45, 7.2, 0.45), pole_mat, true)
+	_add_box_mesh(Vector3(0.0, 7.1, 8.0), Vector3(18.2, 0.65, 0.45), pole_mat, true)
+	_add_box_mesh(Vector3(0.0, 2.2, 8.0), Vector3(0.32, 3.8, 0.32), pole_mat, true)
 
-	# Трибуни та ліхтарні стовпи через MultiMesh (крок 55–60 м)
+	# Трибуни та ліхтарні стовпи через MultiMesh із відсіканням дальності
 	var stand_mat: StandardMaterial3D = StandardMaterial3D.new()
-	stand_mat.albedo_color = Color(0.30, 0.33, 0.38)
-	stand_mat.roughness = 0.82
+	stand_mat.albedo_color = Color(0.30, 0.32, 0.36)
+	stand_mat.roughness = 0.80
 	var roof_mat: StandardMaterial3D = StandardMaterial3D.new()
-	roof_mat.albedo_color = Color(0.75, 0.18, 0.16)
-	roof_mat.roughness = 0.55
+	roof_mat.albedo_color = Color(0.82, 0.24, 0.14)
+	roof_mat.roughness = 0.48
 	var lamp_mat: StandardMaterial3D = StandardMaterial3D.new()
-	lamp_mat.albedo_color = Color(1.0, 0.96, 0.86)
+	lamp_mat.albedo_color = Color(1.0, 0.90, 0.72)
 	lamp_mat.emission_enabled = true
-	lamp_mat.emission = Color(1.0, 0.92, 0.72)
-	lamp_mat.emission_energy_multiplier = 2.0
+	lamp_mat.emission = Color(1.0, 0.82, 0.52)
+	lamp_mat.emission_energy_multiplier = 2.6
 
 	var stand_xf: Array[Transform3D] = []
 	var roof_xf: Array[Transform3D] = []
@@ -582,8 +738,8 @@ func _build_map_drag_strip(center_z: float, total_len: float, strip_end: float, 
 		roof_xf.append(Transform3D(Basis.IDENTITY, Vector3(-16.5, 5.2, sz_pos)))
 		roof_xf.append(Transform3D(Basis.IDENTITY, Vector3(16.5, 5.2, sz_pos)))
 		sz_pos += 60.0
-	_add_multimesh_boxes(Vector3(7.0, 4.4, 34.0), stand_mat, stand_xf)
-	_add_multimesh_boxes(Vector3(7.6, 0.45, 35.0), roof_mat, roof_xf)
+	_add_multimesh_boxes(Vector3(7.0, 4.4, 34.0), stand_mat, stand_xf, 720.0, true)
+	_add_multimesh_boxes(Vector3(7.6, 0.45, 35.0), roof_mat, roof_xf, 720.0, true)
 
 	var pole_xf: Array[Transform3D] = []
 	var lamp_xf: Array[Transform3D] = []
@@ -594,89 +750,88 @@ func _build_map_drag_strip(center_z: float, total_len: float, strip_end: float, 
 			pole_xf.append(Transform3D(Basis.IDENTITY, Vector3(sx, 4.5, pz)))
 			lamp_xf.append(Transform3D(Basis.IDENTITY, Vector3(sx * 0.82, 8.8, pz)))
 		pz += pstep
-	_add_multimesh_boxes(Vector3(0.28, 9.0, 0.28), pole_mat, pole_xf)
-	_add_multimesh_boxes(Vector3(3.0, 0.22, 0.55), lamp_mat, lamp_xf)
+	_add_multimesh_boxes(Vector3(0.28, 9.0, 0.28), pole_mat, pole_xf, 460.0, false)
+	_add_multimesh_boxes(Vector3(3.0, 0.22, 0.55), lamp_mat, lamp_xf, 480.0, false)
 
-func _build_map_night_highway(center_z: float, total_len: float, strip_end: float, white_mat: Material, yellow_mat: Material) -> void:
-	# Злегка глянцевий нічний асфальт
-	var asphalt_mat: StandardMaterial3D = _make_road_mat(Color(0.08, 0.085, 0.11), 0.32, 0.10, "asphalt_night", 0.28)
-	_add_box_mesh(Vector3(0.0, -0.05, center_z), Vector3(16.0, 0.1, total_len), asphalt_mat)
+func _build_map_night_highway(center_z: float, total_len: float, strip_end: float) -> void:
+	# Вологий нічний PBR-асфальт із калюжами та дзеркальними відблисками ліхтарів і фар
+	var road_pbr: ShaderMaterial = _make_pbr_road_mat(Color(0.08, 0.085, 0.11), 0.42, 0.55, 1, 6.8, 0.84, 0.0, 0.0)
+	_add_box_mesh(Vector3(0.0, -0.05, center_z), Vector3(16.0, 0.1, total_len), road_pbr, false)
 
 	var ground_mat: StandardMaterial3D = StandardMaterial3D.new()
-	ground_mat.albedo_color = Color(0.03, 0.035, 0.055)
-	ground_mat.roughness = 0.92
-	_add_box_mesh(Vector3(-60.0, -0.10, center_z), Vector3(104.0, 0.1, total_len + 20.0), ground_mat)
-	_add_box_mesh(Vector3(60.0, -0.10, center_z), Vector3(104.0, 0.1, total_len + 20.0), ground_mat)
-
-	# Смуги та відбійники з неоновою смужкою
-	_add_box_mesh(Vector3(-6.8, 0.01, center_z), Vector3(0.20, 0.02, total_len - 10.0), white_mat)
-	_add_box_mesh(Vector3(6.8, 0.01, center_z), Vector3(0.20, 0.02, total_len - 10.0), white_mat)
-	var dash_xf: Array[Transform3D] = []
-	var dz: float = -20.0
-	while dz <= strip_end - 20.0:
-		dash_xf.append(Transform3D(Basis.IDENTITY, Vector3(0.0, 0.012, dz)))
-		dz += 28.0
-	_add_multimesh_boxes(Vector3(0.22, 0.02, 10.0), yellow_mat, dash_xf)
+	ground_mat.albedo_color = Color(0.025, 0.030, 0.048)
+	ground_mat.roughness = 0.90
+	_add_box_mesh(Vector3(-60.0, -0.10, center_z), Vector3(104.0, 0.1, total_len + 20.0), ground_mat, false)
+	_add_box_mesh(Vector3(60.0, -0.10, center_z), Vector3(104.0, 0.1, total_len + 20.0), ground_mat, false)
 
 	var rail_mat: StandardMaterial3D = StandardMaterial3D.new()
-	rail_mat.albedo_color = Color(0.22, 0.25, 0.30)
-	rail_mat.metallic = 0.75
-	rail_mat.roughness = 0.38
-	_add_box_mesh(Vector3(-8.4, 0.55, center_z), Vector3(0.35, 0.85, total_len), rail_mat)
-	_add_box_mesh(Vector3(8.4, 0.55, center_z), Vector3(0.35, 0.85, total_len), rail_mat)
+	rail_mat.albedo_color = Color(0.20, 0.23, 0.28)
+	rail_mat.metallic = 0.82
+	rail_mat.roughness = 0.28
+	_add_box_mesh(Vector3(-8.4, 0.55, center_z), Vector3(0.35, 0.85, total_len), rail_mat, false)
+	_add_box_mesh(Vector3(8.4, 0.55, center_z), Vector3(0.35, 0.85, total_len), rail_mat, false)
 
 	var neon_rail: StandardMaterial3D = StandardMaterial3D.new()
-	neon_rail.albedo_color = Color(0.18, 0.82, 1.0)
+	neon_rail.albedo_color = Color(0.18, 0.84, 1.0)
 	neon_rail.emission_enabled = true
-	neon_rail.emission = Color(0.12, 0.72, 1.0)
-	neon_rail.emission_energy_multiplier = 2.4
-	_add_box_mesh(Vector3(-8.18, 0.72, center_z), Vector3(0.08, 0.09, total_len), neon_rail)
-	_add_box_mesh(Vector3(8.18, 0.72, center_z), Vector3(0.08, 0.09, total_len), neon_rail)
+	neon_rail.emission = Color(0.14, 0.76, 1.0)
+	neon_rail.emission_energy_multiplier = 3.2
+	_add_box_mesh(Vector3(-8.18, 0.72, center_z), Vector3(0.08, 0.09, total_len), neon_rail, false)
+	_add_box_mesh(Vector3(8.18, 0.72, center_z), Vector3(0.08, 0.09, total_len), neon_rail, false)
 
-	# Ліхтарні стовпи (тепле + неонове світло) через MultiMesh
+	# Ліхтарні стовпи + яскраві атмосферні ореоли (MultiMesh, 0 тіней)
 	var pole_mat: StandardMaterial3D = StandardMaterial3D.new()
 	pole_mat.albedo_color = Color(0.14, 0.16, 0.22)
-	pole_mat.metallic = 0.8
+	pole_mat.metallic = 0.82
+	pole_mat.roughness = 0.30
 	var warm_lamp: StandardMaterial3D = StandardMaterial3D.new()
 	warm_lamp.albedo_color = Color(1.0, 0.84, 0.52)
 	warm_lamp.emission_enabled = true
 	warm_lamp.emission = Color(1.0, 0.76, 0.36)
-	warm_lamp.emission_energy_multiplier = 4.2
+	warm_lamp.emission_energy_multiplier = 4.6
 	var cyan_lamp: StandardMaterial3D = StandardMaterial3D.new()
 	cyan_lamp.albedo_color = Color(0.35, 0.90, 1.0)
 	cyan_lamp.emission_enabled = true
 	cyan_lamp.emission = Color(0.22, 0.82, 1.0)
-	cyan_lamp.emission_energy_multiplier = 4.0
+	cyan_lamp.emission_energy_multiplier = 4.4
 
 	var pole_xf: Array[Transform3D] = []
 	var warm_xf: Array[Transform3D] = []
 	var cyan_xf: Array[Transform3D] = []
+	var warm_halo_xf: Array[Transform3D] = []
+	var cyan_halo_xf: Array[Transform3D] = []
 	var pz: float = 0.0
 	var idx_p: int = 0
 	var pstep: float = 48.0 if race_distance_m >= 1000.0 else 42.0
 	while pz <= strip_end - 20.0:
 		for sx: float in [-9.2, 9.2]:
 			pole_xf.append(Transform3D(Basis.IDENTITY, Vector3(sx, 4.6, pz)))
-			var lxf: Transform3D = Transform3D(Basis.IDENTITY, Vector3(sx * 0.80, 9.0, pz))
+			var lamp_pos: Vector3 = Vector3(sx * 0.80, 9.0, pz)
+			var lxf: Transform3D = Transform3D(Basis.IDENTITY, lamp_pos)
+			var hxf: Transform3D = Transform3D(Basis.IDENTITY, lamp_pos - Vector3(0.0, 0.25, 0.0))
 			if idx_p % 2 == 0:
 				warm_xf.append(lxf)
+				warm_halo_xf.append(hxf)
 			else:
 				cyan_xf.append(lxf)
+				cyan_halo_xf.append(hxf)
 		pz += pstep
 		idx_p += 1
-	_add_multimesh_boxes(Vector3(0.24, 9.2, 0.24), pole_mat, pole_xf)
-	_add_multimesh_boxes(Vector3(3.4, 0.22, 0.55), warm_lamp, warm_xf)
-	_add_multimesh_boxes(Vector3(3.4, 0.22, 0.55), cyan_lamp, cyan_xf)
+	_add_multimesh_boxes(Vector3(0.24, 9.2, 0.24), pole_mat, pole_xf, 460.0, false)
+	_add_multimesh_boxes(Vector3(3.4, 0.22, 0.55), warm_lamp, warm_xf, 520.0, false)
+	_add_multimesh_boxes(Vector3(3.4, 0.22, 0.55), cyan_lamp, cyan_xf, 520.0, false)
+	_add_multimesh_halos(Vector2(5.4, 3.6), Color(1.0, 0.72, 0.30, 0.34), 2.2, warm_halo_xf, 440.0)
+	_add_multimesh_halos(Vector2(5.4, 3.6), Color(0.22, 0.84, 1.0, 0.32), 2.1, cyan_halo_xf, 440.0)
 
-	# Прості силуети нічного міста по боках (MultiMesh, крок 55 м)
+	# Силуети нічного міста по боках (MultiMesh)
 	var bldg_mat: StandardMaterial3D = StandardMaterial3D.new()
-	bldg_mat.albedo_color = Color(0.05, 0.06, 0.10)
-	bldg_mat.roughness = 0.85
+	bldg_mat.albedo_color = Color(0.045, 0.055, 0.095)
+	bldg_mat.roughness = 0.72
 	var win_mat: StandardMaterial3D = StandardMaterial3D.new()
 	win_mat.albedo_color = Color(1.0, 0.86, 0.55)
 	win_mat.emission_enabled = true
 	win_mat.emission = Color(0.95, 0.72, 0.35)
-	win_mat.emission_energy_multiplier = 2.6
+	win_mat.emission_energy_multiplier = 3.0
 
 	var bldg_xf: Array[Transform3D] = []
 	var win_xf: Array[Transform3D] = []
@@ -692,86 +847,79 @@ func _build_map_night_highway(center_z: float, total_len: float, strip_end: floa
 			win_xf.append(Transform3D(Basis.IDENTITY, Vector3(bx - float(side_i) * 6.2, bh * 0.72, bz)))
 		bz += 55.0
 		bi += 1
-	_add_multimesh_boxes(Vector3(12.0, 14.0, 18.0), bldg_mat, bldg_xf)
-	_add_multimesh_boxes(Vector3(0.3, 1.2, 14.0), win_mat, win_xf)
+	_add_multimesh_boxes(Vector3(12.0, 14.0, 18.0), bldg_mat, bldg_xf, 850.0, false)
+	_add_multimesh_boxes(Vector3(0.3, 1.2, 14.0), win_mat, win_xf, 620.0, false)
 
 func _build_map_airfield(center_z: float, total_len: float, strip_end: float, white_mat: Material) -> void:
-	# Широка бетонна злітна смуга з плитами
-	var concrete_mat: StandardMaterial3D = _make_road_mat(Color(0.46, 0.45, 0.43), 0.88, 0.0, "concrete_airfield", 0.22, 32)
-	_add_box_mesh(Vector3(0.0, -0.05, center_z), Vector3(24.0, 0.1, total_len), concrete_mat)
+	# Широка бетонна злітна смуга зі швами плит, слідами шин та розміткою в PBR-шейдері
+	var concrete_pbr: ShaderMaterial = _make_pbr_road_mat(Color(0.46, 0.45, 0.43), 0.84, 0.45, 2, 10.6, 0.0, 1.0, 0.0)
+	_add_box_mesh(Vector3(0.0, -0.05, center_z), Vector3(24.0, 0.1, total_len), concrete_pbr, false)
 
-	var ground_mat: StandardMaterial3D = _make_road_mat(Color(0.28, 0.26, 0.16), 0.96, 0.0, "grass_airfield", 0.15)
-	_add_box_mesh(Vector3(-64.0, -0.10, center_z), Vector3(104.0, 0.1, total_len + 20.0), ground_mat)
-	_add_box_mesh(Vector3(64.0, -0.10, center_z), Vector3(104.0, 0.1, total_len + 20.0), ground_mat)
+	var ground_mat: StandardMaterial3D = _make_road_mat(Color(0.24, 0.28, 0.16), 0.95, 0.0, "grass_airfield", 0.15)
+	_add_box_mesh(Vector3(-64.0, -0.10, center_z), Vector3(104.0, 0.1, total_len + 20.0), ground_mat, false)
+	_add_box_mesh(Vector3(64.0, -0.10, center_z), Vector3(104.0, 0.1, total_len + 20.0), ground_mat, false)
 
-	# Розмітка злітної смуги (бічні лінії + пунктирна вісь + стартова «зебра»)
-	_add_box_mesh(Vector3(-10.6, 0.012, center_z), Vector3(0.32, 0.02, total_len - 10.0), white_mat)
-	_add_box_mesh(Vector3(10.6, 0.012, center_z), Vector3(0.32, 0.02, total_len - 10.0), white_mat)
+	# Стартова «зебра» порогу ЗПС через один MultiMesh
+	var zebra_xf: Array[Transform3D] = []
 	for pk: int in range(-4, 5):
 		if pk == 0:
 			continue
-		_add_box_mesh(Vector3(float(pk) * 2.1, 0.013, -12.0), Vector3(0.95, 0.02, 12.0), white_mat)
+		zebra_xf.append(Transform3D(Basis.IDENTITY, Vector3(float(pk) * 2.1, 0.013, -12.0)))
+	_add_multimesh_boxes(Vector3(0.95, 0.02, 12.0), white_mat, zebra_xf, 320.0, false)
 
-	var dash_xf: Array[Transform3D] = []
-	var dz: float = 18.0
-	while dz <= strip_end - 20.0:
-		dash_xf.append(Transform3D(Basis.IDENTITY, Vector3(0.0, 0.013, dz)))
-		dz += 32.0
-	_add_multimesh_boxes(Vector3(0.45, 0.02, 14.0), white_mat, dash_xf)
-
-	# Пара простих ангарів та диспетчерська вежа збоку
+	# Ангари та диспетчерська вежа збоку
 	var hangar_mat: StandardMaterial3D = StandardMaterial3D.new()
-	hangar_mat.albedo_color = Color(0.36, 0.38, 0.40)
-	hangar_mat.roughness = 0.78
+	hangar_mat.albedo_color = Color(0.38, 0.40, 0.43)
+	hangar_mat.metallic = 0.28
+	hangar_mat.roughness = 0.68
 	var hangar_roof: StandardMaterial3D = StandardMaterial3D.new()
-	hangar_roof.albedo_color = Color(0.42, 0.24, 0.18)
-	hangar_roof.roughness = 0.72
+	hangar_roof.albedo_color = Color(0.44, 0.25, 0.18)
+	hangar_roof.roughness = 0.68
 	var tower_glass: StandardMaterial3D = StandardMaterial3D.new()
-	tower_glass.albedo_color = Color(1.0, 0.76, 0.38)
+	tower_glass.albedo_color = Color(0.75, 0.90, 1.0)
+	tower_glass.metallic = 0.45
+	tower_glass.roughness = 0.12
 	tower_glass.emission_enabled = true
-	tower_glass.emission = Color(1.0, 0.65, 0.25)
-	tower_glass.emission_energy_multiplier = 2.0
+	tower_glass.emission = Color(0.75, 0.88, 1.0)
+	tower_glass.emission_energy_multiplier = 1.4
 
 	var hangar_zs: Array[float] = [35.0, 120.0, minf(race_distance_m * 0.55, 380.0)]
 	for hz: float in hangar_zs:
-		_add_box_mesh(Vector3(-28.0, 5.0, hz), Vector3(18.0, 10.0, 28.0), hangar_mat)
-		_add_box_mesh(Vector3(-28.0, 10.8, hz), Vector3(19.0, 1.8, 29.0), hangar_roof)
+		_add_box_mesh(Vector3(-28.0, 5.0, hz), Vector3(18.0, 10.0, 28.0), hangar_mat, true)
+		_add_box_mesh(Vector3(-28.0, 10.8, hz), Vector3(19.0, 1.8, 29.0), hangar_roof, true)
 
-	# Диспетчерська вежа праворуч
-	_add_box_mesh(Vector3(24.0, 8.0, 52.0), Vector3(5.0, 16.0, 5.0), hangar_mat)
-	_add_box_mesh(Vector3(24.0, 17.5, 52.0), Vector3(7.4, 3.0, 7.4), tower_glass)
-	_add_box_mesh(Vector3(24.0, 19.4, 52.0), Vector3(8.2, 0.8, 8.2), hangar_roof)
+	_add_box_mesh(Vector3(24.0, 8.0, 52.0), Vector3(5.0, 16.0, 5.0), hangar_mat, true)
+	_add_box_mesh(Vector3(24.0, 17.5, 52.0), Vector3(7.4, 3.0, 7.4), tower_glass, false)
+	_add_box_mesh(Vector3(24.0, 19.4, 52.0), Vector3(8.2, 0.8, 8.2), hangar_roof, true)
 
-	# Вогні краю смуги через MultiMesh (крок 55 м)
+	# Вогні краю смуги через MultiMesh із відсіканням дальності
 	var edge_lamp: StandardMaterial3D = StandardMaterial3D.new()
-	edge_lamp.albedo_color = Color(1.0, 0.72, 0.25)
+	edge_lamp.albedo_color = Color(1.0, 0.78, 0.28)
 	edge_lamp.emission_enabled = true
-	edge_lamp.emission = Color(1.0, 0.65, 0.20)
-	edge_lamp.emission_energy_multiplier = 2.8
+	edge_lamp.emission = Color(1.0, 0.70, 0.22)
+	edge_lamp.emission_energy_multiplier = 3.0
 	var marker_xf: Array[Transform3D] = []
 	var mz: float = 0.0
 	while mz <= strip_end - 20.0:
 		marker_xf.append(Transform3D(Basis.IDENTITY, Vector3(-12.4, 0.35, mz)))
 		marker_xf.append(Transform3D(Basis.IDENTITY, Vector3(12.4, 0.35, mz)))
 		mz += 55.0
-	_add_multimesh_boxes(Vector3(0.45, 0.70, 0.45), edge_lamp, marker_xf)
+	_add_multimesh_boxes(Vector3(0.45, 0.70, 0.45), edge_lamp, marker_xf, 380.0, false)
 
-func _build_map_desert_road(center_z: float, total_len: float, strip_end: float, white_mat: Material, yellow_mat: Material) -> void:
-	# Випалене пустельне шосе + піщана земля
-	var road_mat: StandardMaterial3D = _make_road_mat(Color(0.24, 0.22, 0.20), 0.88, 0.0, "asphalt_desert", 0.26)
-	_add_box_mesh(Vector3(0.0, -0.05, center_z), Vector3(15.0, 0.1, total_len), road_mat)
+func _build_map_desert_road(center_z: float, total_len: float, strip_end: float) -> void:
+	# Випалене пустельне PBR-шосе з піщаним напиленням узбіч та подвійною жовтою віссю
+	var road_pbr: ShaderMaterial = _make_pbr_road_mat(Color(0.22, 0.20, 0.185), 0.85, 0.48, 3, 6.6, 0.0, 0.0, 0.78)
+	_add_box_mesh(Vector3(0.0, -0.05, center_z), Vector3(15.2, 0.1, total_len), road_pbr, false)
 
-	var sand_mat: StandardMaterial3D = _make_road_mat(Color(0.76, 0.60, 0.38), 0.96, 0.0, "sand_desert", 0.12)
-	_add_box_mesh(Vector3(-78.0, -0.10, center_z), Vector3(141.0, 0.1, total_len + 40.0), sand_mat)
-	_add_box_mesh(Vector3(78.0, -0.10, center_z), Vector3(141.0, 0.1, total_len + 40.0), sand_mat)
+	# Текстурований пісок із рельєфною картою нормалей барханів
+	var sand_mat: StandardMaterial3D = _make_road_mat(Color(0.78, 0.61, 0.38), 0.94, 0.0, "sand_desert", 0.12)
+	sand_mat.normal_enabled = true
+	sand_mat.normal_scale = 0.85
+	sand_mat.normal_texture = _get_sand_normal_tex()
+	_add_box_mesh(Vector3(-78.0, -0.10, center_z), Vector3(141.0, 0.1, total_len + 40.0), sand_mat, false)
+	_add_box_mesh(Vector3(78.0, -0.10, center_z), Vector3(141.0, 0.1, total_len + 40.0), sand_mat, false)
 
-	# Подвійна жовта вісь + білі краї
-	_add_box_mesh(Vector3(-0.22, 0.012, center_z), Vector3(0.16, 0.02, total_len - 10.0), yellow_mat)
-	_add_box_mesh(Vector3(0.22, 0.012, center_z), Vector3(0.16, 0.02, total_len - 10.0), yellow_mat)
-	_add_box_mesh(Vector3(-6.6, 0.012, center_z), Vector3(0.18, 0.02, total_len - 10.0), white_mat)
-	_add_box_mesh(Vector3(6.6, 0.012, center_z), Vector3(0.18, 0.02, total_len - 10.0), white_mat)
-
-	# Придорожні стовпчики через MultiMesh (крок 50 м)
+	# Придорожні стовпчики через MultiMesh із відсіканням дальності 340 м
 	var post_mat: StandardMaterial3D = StandardMaterial3D.new()
 	post_mat.albedo_color = Color(0.48, 0.34, 0.22)
 	post_mat.roughness = 0.92
@@ -781,36 +929,41 @@ func _build_map_desert_road(center_z: float, total_len: float, strip_end: float,
 		post_xf.append(Transform3D(Basis.IDENTITY, Vector3(-9.2, 0.65, pz)))
 		post_xf.append(Transform3D(Basis.IDENTITY, Vector3(9.2, 0.65, pz)))
 		pz += 50.0
-	_add_multimesh_boxes(Vector3(0.22, 1.3, 0.22), post_mat, post_xf)
+	_add_multimesh_boxes(Vector3(0.22, 1.3, 0.22), post_mat, post_xf, 340.0, false)
 
-	# Силуети каньйону та скель вздовж горизонту (MultiMesh, крок 60 м)
+	# Піщані бархани, скелі та столові гори каньйону через MultiMesh
 	var rock_mat: StandardMaterial3D = StandardMaterial3D.new()
-	rock_mat.albedo_color = Color(0.58, 0.34, 0.20)
-	rock_mat.roughness = 0.94
+	rock_mat.albedo_color = Color(0.60, 0.35, 0.20)
+	rock_mat.roughness = 0.92
 	var mesa_mat: StandardMaterial3D = StandardMaterial3D.new()
 	mesa_mat.albedo_color = Color(0.48, 0.26, 0.16)
-	mesa_mat.roughness = 0.95
+	mesa_mat.roughness = 0.94
 
+	var dune_xf: Array[Transform3D] = []
 	var rock_xf: Array[Transform3D] = []
 	var mesa_xf: Array[Transform3D] = []
 	var rz: float = 20.0
 	var ri: int = 0
 	while rz <= strip_end + 60.0:
 		for side_i: int in [-1, 1]:
+			var dx: float = float(side_i) * (17.5 + float((ri * 5) % 9))
+			var db: Basis = Basis.from_euler(Vector3(0.0, float(ri % 3) * 0.35, float(side_i) * 0.08))
+			dune_xf.append(Transform3D(db, Vector3(dx, 0.55, rz - 12.0)))
 			var h_sc: float = 0.8 + float((ri * 3 + (side_i + 2) * 5) % 4) * 0.55
-			var rx: float = float(side_i) * (34.0 + float((ri * 7) % 24))
+			var rx: float = float(side_i) * (36.0 + float((ri * 7) % 24))
 			var rb: Basis = Basis.IDENTITY.scaled(Vector3(1.0, h_sc, 1.0))
 			rock_xf.append(Transform3D(rb, Vector3(rx, 5.5 * h_sc, rz)))
-			var mx: float = float(side_i) * (66.0 + float((ri * 11) % 22))
+			var mx: float = float(side_i) * (68.0 + float((ri * 11) % 22))
 			var mb: Basis = Basis.IDENTITY.scaled(Vector3(1.2, h_sc * 1.15, 1.2))
 			mesa_xf.append(Transform3D(mb, Vector3(mx, 11.0 * h_sc * 1.15, rz + 25.0)))
 		rz += 60.0
 		ri += 1
-	_add_multimesh_boxes(Vector3(16.0, 11.0, 24.0), rock_mat, rock_xf)
-	_add_multimesh_boxes(Vector3(26.0, 22.0, 36.0), mesa_mat, mesa_xf)
+	_add_multimesh_boxes(Vector3(14.0, 1.6, 36.0), sand_mat, dune_xf, 520.0, false)
+	_add_multimesh_boxes(Vector3(16.0, 11.0, 24.0), rock_mat, rock_xf, 820.0, true)
+	_add_multimesh_boxes(Vector3(26.0, 22.0, 36.0), mesa_mat, mesa_xf, 1100.0, false)
 
 func _spawn_distance_arch(z: float, is_finish: bool, arch_mat: Material) -> void:
-	_add_box_mesh(Vector3(0.0, 6.6, z), Vector3(18.6, 0.85, 0.35), arch_mat)
+	_add_box_mesh(Vector3(0.0, 6.6, z), Vector3(18.6, 0.85, 0.35), arch_mat, true)
 	var lbl3d: Label3D = Label3D.new()
 	lbl3d.text = ("ФІНІШ %s" % dist_label) if is_finish else ("%d м" % int(round(z)))
 	lbl3d.pixel_size = 0.018
@@ -818,14 +971,18 @@ func _spawn_distance_arch(z: float, is_finish: bool, arch_mat: Material) -> void
 	lbl3d.billboard = BaseMaterial3D.BILLBOARD_DISABLED
 	lbl3d.rotation_degrees = Vector3(0.0, 180.0, 0.0)
 	lbl3d.position = Vector3(0.0, 6.6, z - 0.22)
+	if not is_finish:
+		lbl3d.visibility_range_end = 450.0
 	track_root.add_child(lbl3d)
 
-func _add_box_mesh(pos: Vector3, sz: Vector3, mat: Material) -> void:
+func _add_box_mesh(pos: Vector3, sz: Vector3, mat: Material, cast_sh: bool = true) -> void:
 	var mi: MeshInstance3D = MeshInstance3D.new()
 	var bm: BoxMesh = BoxMesh.new()
 	bm.size = sz
 	mi.mesh = bm
 	mi.material_override = mat
+	if not cast_sh:
+		mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	mi.position = pos
 	track_root.add_child(mi)
 
@@ -837,15 +994,19 @@ func _build_gearbox() -> void:
 
 func _on_cycle_camera() -> void:
 	cam_mode = (cam_mode + 1) % 3
-	var labels: Array[String] = ["КАМ: ЗБОКУ", "КАМ: ЗЗАДУ", "КАМ: КРИЛО"]
-	cam_mode_btn.text = labels[cam_mode]
+	cam_mode_btn.text = CAM_LABELS[cam_mode]
 
 func _physics_process(delta: float) -> void:
 	_last_ui_dt = delta
+	if _staging_pop_cd > 0.0:
+		_staging_pop_cd = maxf(0.0, _staging_pop_cd - delta)
 	_update_lights(delta)
 
 	if not green_light:
 		_handle_staging(delta)
+		var warmup_spin: float = 0.85 if (gas_held and not clutch_held and p_rpm > 2400.0) else 0.0
+		player_car.spin_wheels(delta, 0.0, warmup_spin, 0.0)
+		bot_car.spin_wheels(delta, 0.0, 0.0, 0.0)
 		_update_camera(delta)
 		_update_ui()
 		return
@@ -863,8 +1024,15 @@ func _physics_process(delta: float) -> void:
 		_substep_player(sub_dt)
 		_substep_bot(sub_dt)
 
-	player_car.set_nos_flames(nos_held and gas_held and p_nos_left > 0.0 and not clutch_held and not p_finished)
-	_set_smoke(not p_finished and p_slip_ratio > 0.16)
+	var nos_firing: bool = nos_held and gas_held and p_nos_left > 0.0 and not clutch_held and not p_finished
+	player_car.set_nos_flames(nos_firing)
+	if not p_finished and gas_held and p_rpm >= float(specs["redline"]) - 50.0 and _staging_pop_cd <= 0.0:
+		_staging_pop_cd = 0.18
+		player_car.trigger_backfire(0.06)
+
+	player_car.spin_wheels(delta, p_speed, 0.0 if p_finished else p_slip_ratio, 0.0)
+	bot_car.spin_wheels(delta, b_speed, 0.0 if b_finished else b_slip_ratio, 0.0)
+	_set_smoke(not p_finished and p_slip_ratio > 0.14)
 	_update_camera(delta)
 	_update_ui()
 
@@ -976,11 +1144,14 @@ func _handle_staging(delta: float) -> void:
 		p_rpm = minf(cap, p_rpm + 9800.0 * delta)
 		var staging_load: float = 0.78 if clutch_held else 0.22
 		_step_boost_pressure(delta, p_rpm, redline, 1.0, staging_load)
+		if clutch_held and p_rpm >= launch_rpm_cap * 0.94 and _staging_pop_cd <= 0.0:
+			_staging_pop_cd = 0.22
+			player_car.trigger_backfire(0.07)
 	else:
 		p_rpm = maxf(950.0, p_rpm - 7200.0 * delta)
 		_step_boost_pressure(delta, p_rpm, redline, 0.0, 0.0)
 	p_clutch_engage = 0.0 if clutch_held else 1.0
-	_set_smoke(false)
+	_set_smoke(gas_held and not clutch_held and p_rpm > 2600.0)
 
 func _substep_player(dt: float) -> void:
 	var redline: float = float(specs["redline"])
@@ -1006,7 +1177,6 @@ func _substep_player(dt: float) -> void:
 		player_car.rotation.x = -p_wheelie_angle
 		player_car.position.y = lerpf(player_car.position.y, 0.0, clampf(dt * 6.0, 0.0, 1.0))
 		player_car.position.z += p_speed * dt
-		player_car.spin_wheels_step(p_speed, 0.0, dt)
 		return
 
 	if p_shift_lock > 0.0:
@@ -1139,7 +1309,6 @@ func _substep_player(dt: float) -> void:
 	p_accel = net_force / mass
 	p_speed = maxf(0.0, p_speed + p_accel * dt)
 	player_car.position.z += p_speed * dt
-	player_car.spin_wheels_step(p_speed, p_slip_ratio, dt)
 
 	if p_time_0_100 == 0.0 and p_speed * 3.6 >= 100.0:
 		p_time_0_100 = race_time
@@ -1153,8 +1322,8 @@ func _substep_bot(dt: float) -> void:
 	if b_finished:
 		var dec_b: float = (b_weight * (24.0 if b_hp > 1050.0 else 14.0) + aero_b + roll_b) / b_weight
 		b_speed = maxf(0.0, b_speed - dec_b * dt)
+		b_slip_ratio = 0.0
 		bot_car.position.z += b_speed * dt
-		bot_car.spin_wheels_step(b_speed, 0.0, dt)
 		return
 
 	# Реальна потужносна та зачіпна фізика бота: P_watts = HP * 745.7 * dt_eff -> F = P / v, обмежена F_grip з переносом ваги
@@ -1162,11 +1331,11 @@ func _substep_bot(dt: float) -> void:
 	var eff_v: float = maxf(4.2, b_speed)
 	var power_force: float = bot_power_w / eff_v
 	var grip_force_b: float = b_grip * 0.94 * b_weight * GRAVITY * 0.66
+	b_slip_ratio = clampf((power_force - grip_force_b) / maxf(200.0, grip_force_b), 0.0, 0.9) if power_force > grip_force_b else 0.0
 	var drive_b: float = minf(grip_force_b, power_force)
 	var acc_b: float = (drive_b - aero_b - roll_b) / b_weight
 	b_speed = maxf(0.0, b_speed + acc_b * dt)
 	bot_car.position.z += b_speed * dt
-	bot_car.spin_wheels_step(b_speed, 0.0, dt)
 	if bot_car.position.z >= race_distance_m:
 		b_finished = true
 		b_finish_time = race_time
@@ -1189,8 +1358,13 @@ func _update_camera(delta: float) -> void:
 	cam.position = cam.position.lerp(target_pos, clampf(delta * 12.0, 0.0, 1.0))
 	if not cam.position.is_equal_approx(look_pt):
 		cam.look_at(look_pt, Vector3.UP)
-	var target_fov: float = clampf(50.0 + p_speed * 0.22, 50.0, 74.0)
-	cam.fov = lerpf(cam.fov, target_fov, clampf(delta * 5.0, 0.0, 1.0))
+
+	# Динамічний зум FOV камери при прискоренні та активації закису азоту (NOS)
+	var nos_on: bool = nos_held and gas_held and p_nos_left > 0.0 and not clutch_held and not p_finished
+	var accel_kick: float = clampf(p_accel * 0.34, -2.5, 5.5) if green_light else 0.0
+	var nos_kick: float = 7.5 if nos_on else 0.0
+	var target_fov: float = clampf(50.0 + p_speed * 0.20 + accel_kick + nos_kick, 48.0, 82.0)
+	cam.fov = lerpf(cam.fov, target_fov, clampf(delta * 6.5, 0.0, 1.0))
 
 func _on_shift_up() -> void:
 	if not green_light or p_finished:
@@ -1206,6 +1380,7 @@ func _on_shift_up() -> void:
 			status_lbl.text = "ЗАРАНО! ПРОВАЛ ОБЕРТІВ!"
 			feedback_timer = 0.75
 		p_gear += 1
+		player_car.trigger_backfire(0.15)
 		# Чесне падіння обертів пропорційно передаточним числам: rpm_new = rpm * (next_ratio / cur_ratio)
 		p_rpm = clampf(p_rpm * (next_r / maxf(0.1, cur_r)), 1000.0, redline)
 		p_shift_lock = float(specs["shift_delay"])
@@ -1220,6 +1395,7 @@ func _on_shift_down() -> void:
 		var cur_r: float = gear_ratios[p_gear - 1]
 		var prev_r: float = gear_ratios[p_gear - 2]
 		p_gear -= 1
+		player_car.trigger_backfire(0.12)
 		p_rpm = clampf(p_rpm * (prev_r / maxf(0.1, cur_r)), 1000.0, redline)
 		p_shift_lock = float(specs["shift_delay"])
 

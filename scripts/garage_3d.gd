@@ -170,42 +170,276 @@ func _refresh_map_buttons() -> void:
 		else:
 			BeamNG.style_btn(b, BeamNG.BG_BTN, BeamNG.BORDER_SUBTLE, 5)
 
+static var _epoxy_rough_tex: NoiseTexture2D = null
+static var _epoxy_norm_tex: NoiseTexture2D = null
+static var _dust_mote_tex: Texture2D = null
+
+static func _get_epoxy_rough_tex() -> NoiseTexture2D:
+	if _epoxy_rough_tex != null:
+		return _epoxy_rough_tex
+	var fn: FastNoiseLite = FastNoiseLite.new()
+	fn.noise_type = FastNoiseLite.TYPE_SIMPLEX_SMOOTH
+	fn.frequency = 0.045
+	fn.seed = 412
+	var ramp: Gradient = Gradient.new()
+	ramp.set_color(0, Color(0.32, 0.32, 0.32, 1.0))
+	ramp.set_color(1, Color(0.86, 0.86, 0.86, 1.0))
+	var nt: NoiseTexture2D = NoiseTexture2D.new()
+	nt.width = 128
+	nt.height = 128
+	nt.seamless = true
+	nt.noise = fn
+	nt.color_ramp = ramp
+	_epoxy_rough_tex = nt
+	return nt
+
+static func _get_epoxy_norm_tex() -> NoiseTexture2D:
+	if _epoxy_norm_tex != null:
+		return _epoxy_norm_tex
+	var fn: FastNoiseLite = FastNoiseLite.new()
+	fn.noise_type = FastNoiseLite.TYPE_SIMPLEX_SMOOTH
+	fn.frequency = 0.075
+	fn.seed = 917
+	var nt: NoiseTexture2D = NoiseTexture2D.new()
+	nt.width = 128
+	nt.height = 128
+	nt.seamless = true
+	nt.as_normal_map = true
+	nt.bump_strength = 1.6
+	nt.noise = fn
+	_epoxy_norm_tex = nt
+	return nt
+
+static func _get_dust_mote_tex() -> Texture2D:
+	if _dust_mote_tex != null:
+		return _dust_mote_tex
+	var img: Image = Image.create(32, 32, false, Image.FORMAT_RGBA8)
+	for y: int in range(32):
+		var dy: float = (float(y) / 31.0) * 2.0 - 1.0
+		for x: int in range(32):
+			var dx: float = (float(x) / 31.0) * 2.0 - 1.0
+			var d: float = clampf(1.0 - sqrt(dx * dx + dy * dy), 0.0, 1.0)
+			img.set_pixel(x, y, Color(1.0, 0.97, 0.90, d * d))
+	_dust_mote_tex = ImageTexture.create_from_image(img)
+	return _dust_mote_tex
+
 func _build_3d_showroom_props() -> void:
+	# Прибираємо старі плоскі підлоги зі сцени, щоб уникнути Z-fighting, і вимикаємо тіні на другорядних лампах
+	var we: WorldEnvironment = null
+	var key_light: DirectionalLight3D = null
+	for c: Node in get_children():
+		if c is WorldEnvironment and we == null:
+			we = c as WorldEnvironment
+		elif c is DirectionalLight3D and key_light == null:
+			key_light = c as DirectionalLight3D
+		elif c is Light3D:
+			(c as Light3D).shadow_enabled = false
+		elif c is MeshInstance3D:
+			var ex_mi: MeshInstance3D = c as MeshInstance3D
+			if ex_mi.position.y <= 0.15 and ex_mi.get_aabb().size.x >= 4.0:
+				ex_mi.visible = false
+
+	for sc: Node in studio_root.get_children():
+		if sc is Light3D:
+			(sc as Light3D).shadow_enabled = false
+		elif sc is MeshInstance3D:
+			var smi: MeshInstance3D = sc as MeshInstance3D
+			if smi.position.y <= 0.15 and smi.get_aabb().size.x >= 4.0:
+				smi.visible = false
+
+	if we == null:
+		we = WorldEnvironment.new()
+		we.name = "StudioWorldEnv"
+		add_child(we)
+	if key_light == null:
+		key_light = DirectionalLight3D.new()
+		key_light.name = "StudioKeyLight"
+		add_child(key_light)
+
+	key_light.light_color = Color(1.0, 0.97, 0.93)
+	key_light.light_energy = 1.15
+	key_light.rotation_degrees = Vector3(-44.0, -34.0, 0.0)
+
+	# Полірована епоксидна/бетонна підлога шоуруму з NoiseTexture2D roughness та normal_map
+	var floor_mat: StandardMaterial3D = StandardMaterial3D.new()
+	floor_mat.albedo_color = Color(0.072, 0.078, 0.094)
+	floor_mat.metallic = 0.28
+	floor_mat.roughness = 0.26
+	floor_mat.roughness_texture = _get_epoxy_rough_tex()
+	floor_mat.normal_enabled = true
+	floor_mat.normal_scale = 0.18
+	floor_mat.normal_texture = _get_epoxy_norm_tex()
+	floor_mat.clearcoat_enabled = true
+	floor_mat.clearcoat = 0.65
+	floor_mat.clearcoat_roughness = 0.14
+	floor_mat.uv1_triplanar = true
+	floor_mat.uv1_scale = Vector3(0.32, 0.32, 0.32)
+
+	var floor_mi: MeshInstance3D = MeshInstance3D.new()
+	var floor_cyl: CylinderMesh = CylinderMesh.new()
+	floor_cyl.top_radius = 16.0
+	floor_cyl.bottom_radius = 16.0
+	floor_cyl.height = 0.06
+	floor_cyl.radial_segments = 48
+	floor_cyl.rings = 1
+	floor_mi.mesh = floor_cyl
+	floor_mi.material_override = floor_mat
+	floor_mi.position = Vector3(0.0, -0.032, 0.0)
+	floor_mi.layers = 3
+	studio_root.add_child(floor_mi)
+
 	var pillar_mat: StandardMaterial3D = StandardMaterial3D.new()
-	pillar_mat.albedo_color = Color(0.12, 0.14, 0.18)
-	pillar_mat.metallic = 0.55
-	pillar_mat.roughness = 0.35
+	pillar_mat.albedo_color = Color(0.10, 0.11, 0.14)
+	pillar_mat.metallic = 0.60
+	pillar_mat.roughness = 0.32
 
 	var neon_cyan: StandardMaterial3D = StandardMaterial3D.new()
 	neon_cyan.albedo_color = Color(0.22, 0.86, 1.0)
 	neon_cyan.emission_enabled = true
-	neon_cyan.emission = Color(0.18, 0.78, 1.0)
-	neon_cyan.emission_energy_multiplier = 2.0
+	neon_cyan.emission = Color(0.18, 0.80, 1.0)
+	neon_cyan.emission_energy_multiplier = 2.6
 
-	var softbox_mat: StandardMaterial3D = StandardMaterial3D.new()
-	softbox_mat.albedo_color = Color(0.96, 0.98, 1.0)
-	softbox_mat.emission_enabled = true
-	softbox_mat.emission = Color(0.92, 0.95, 1.0)
-	softbox_mat.emission_energy_multiplier = 1.6
+	var neon_amber: StandardMaterial3D = StandardMaterial3D.new()
+	neon_amber.albedo_color = Color(1.0, 0.52, 0.12)
+	neon_amber.emission_enabled = true
+	neon_amber.emission = Color(1.0, 0.44, 0.06)
+	neon_amber.emission_energy_multiplier = 2.5
 
-	for z_off: float in [-1.8, 1.8]:
-		_add_studio_box(Vector3(0.0, 4.4, z_off), Vector3(5.6, 0.08, 1.15), softbox_mat)
-		_add_studio_box(Vector3(0.0, 4.47, z_off), Vector3(5.8, 0.06, 1.30), pillar_mat)
+	var softbox_warm: StandardMaterial3D = StandardMaterial3D.new()
+	softbox_warm.albedo_color = Color(1.0, 0.98, 0.94)
+	softbox_warm.emission_enabled = true
+	softbox_warm.emission = Color(1.0, 0.96, 0.90)
+	softbox_warm.emission_energy_multiplier = 2.8
 
+	var softbox_cool: StandardMaterial3D = StandardMaterial3D.new()
+	softbox_cool.albedo_color = Color(0.90, 0.96, 1.0)
+	softbox_cool.emission_enabled = true
+	softbox_cool.emission = Color(0.84, 0.93, 1.0)
+	softbox_cool.emission_energy_multiplier = 2.3
+
+	# Кільце подіуму навколо авто
+	var ring_mi: MeshInstance3D = MeshInstance3D.new()
+	var torus: TorusMesh = TorusMesh.new()
+	torus.inner_radius = 2.90
+	torus.outer_radius = 2.95
+	torus.rings = 40
+	torus.ring_segments = 8
+	ring_mi.mesh = torus
+	ring_mi.material_override = neon_amber
+	ring_mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	ring_mi.position = Vector3(0.0, 0.002, 0.0)
+	ring_mi.layers = 3
+	studio_root.add_child(ring_mi)
+
+	# Студійні HDR-софтбокси над машиною (дають реалістичні світлові смуги на лаку та склі!)
+	_add_studio_box(Vector3(0.0, 4.45, 0.0), Vector3(1.55, 0.07, 5.8), softbox_warm)
+	_add_studio_box(Vector3(0.0, 4.52, 0.0), Vector3(1.72, 0.06, 6.0), pillar_mat)
+	for sx: float in [-1.0, 1.0]:
+		_add_studio_box(Vector3(sx * 2.55, 3.95, 0.0), Vector3(0.85, 0.06, 5.2), softbox_cool, Vector3(0.0, 0.0, sx * 22.0))
+		_add_studio_box(Vector3(sx * 2.58, 4.01, 0.0), Vector3(0.96, 0.05, 5.35), pillar_mat, Vector3(0.0, 0.0, sx * 22.0))
+
+	# Неонові акцентні стійки по колу шоуруму
 	for i: int in range(6):
 		var ang: float = PI * 0.70 + float(i) * (PI * 0.32)
-		var px: float = cos(ang) * 9.5
-		var pz: float = sin(ang) * 9.5
-		_add_studio_box(Vector3(px, 2.2, pz), Vector3(0.55, 4.4, 0.55), pillar_mat)
-		_add_studio_box(Vector3(px * 0.96, 2.2, pz * 0.96), Vector3(0.09, 3.8, 0.09), neon_cyan)
+		var px: float = cos(ang) * 9.2
+		var pz: float = sin(ang) * 9.2
+		var nmat: StandardMaterial3D = neon_amber if (i % 2 == 0) else neon_cyan
+		_add_studio_box(Vector3(px, 2.2, pz), Vector3(0.52, 4.4, 0.52), pillar_mat)
+		_add_studio_box(Vector3(px * 0.96, 2.2, pz * 0.96), Vector3(0.09, 3.8, 0.09), nmat)
 
-func _add_studio_box(pos: Vector3, sz: Vector3, mat: Material) -> void:
+	# Контрове світло (RimLight) та м'яке заповнююче світло (суворо без тіней для 60 FPS)
+	var rim_light: SpotLight3D = SpotLight3D.new()
+	rim_light.name = "StudioRimLight"
+	rim_light.shadow_enabled = false
+	rim_light.light_color = Color(0.72, 0.86, 1.0)
+	rim_light.light_energy = 1.45
+	rim_light.spot_range = 13.0
+	rim_light.spot_angle = 44.0
+	rim_light.position = Vector3(-3.4, 3.5, -5.0)
+	rim_light.rotation_degrees = Vector3(-28.0, -146.0, 0.0)
+	studio_root.add_child(rim_light)
+
+	var fill_light: OmniLight3D = OmniLight3D.new()
+	fill_light.name = "StudioFillLight"
+	fill_light.shadow_enabled = false
+	fill_light.light_color = Color(1.0, 0.91, 0.80)
+	fill_light.light_energy = 0.58
+	fill_light.omni_range = 9.5
+	fill_light.position = Vector3(3.2, 2.1, 3.6)
+	studio_root.add_child(fill_light)
+
+	# ReflectionProbe (UPDATE_ONCE, box_projection, cull_mask = 2 тільки на студійне світло без самовідбиття авто)
+	var probe: ReflectionProbe = ReflectionProbe.new()
+	probe.name = "StudioReflectionProbe"
+	probe.update_mode = ReflectionProbe.UPDATE_ONCE
+	probe.box_projection = true
+	probe.enable_shadows = false
+	probe.cull_mask = 2
+	probe.size = Vector3(22.0, 10.0, 22.0)
+	probe.position = Vector3(0.0, 2.4, 0.0)
+	probe.origin_offset = Vector3(0.0, -1.4, 0.0)
+	studio_root.add_child(probe)
+
+	# Кінематографічне середовище ACES + HDR Bloom
+	var sky_mat: ProceduralSkyMaterial = ProceduralSkyMaterial.new()
+	sky_mat.sky_top_color = Color(0.025, 0.032, 0.048)
+	sky_mat.sky_horizon_color = Color(0.085, 0.105, 0.145)
+	sky_mat.ground_bottom_color = Color(0.018, 0.020, 0.028)
+	sky_mat.ground_horizon_color = Color(0.065, 0.078, 0.105)
+	var sky: Sky = Sky.new()
+	sky.sky_material = sky_mat
+	var env: Environment = Environment.new()
+	env.background_mode = Environment.BG_SKY
+	env.sky = sky
+	env.ambient_light_source = Environment.AMBIENT_SOURCE_SKY
+	env.ambient_light_energy = 0.72
+	env.fog_enabled = true
+	env.fog_light_color = Color(0.05, 0.06, 0.09)
+	env.fog_density = 0.0045
+	GameManager.configure_cinematic_environment(env, key_light, probe, 1.06)
+	we.environment = env
+
+	# Легкі порошинки у промені студійного світла (GPUParticles3D, 5-10 частинок)
+	var dust: GPUParticles3D = GPUParticles3D.new()
+	dust.name = "StudioDust"
+	dust.amount = GameManager.get_particle_amount(10)
+	dust.lifetime = 5.5
+	dust.position = Vector3(0.0, 2.1, 0.0)
+	var dp: ParticleProcessMaterial = ParticleProcessMaterial.new()
+	dp.emission_shape = ParticleProcessMaterial.EMISSION_SHAPE_BOX
+	dp.emission_box_extents = Vector3(3.0, 1.3, 3.0)
+	dp.direction = Vector3(0.2, -1.0, 0.1)
+	dp.spread = 180.0
+	dp.initial_velocity_min = 0.02
+	dp.initial_velocity_max = 0.08
+	dp.gravity = Vector3(0.01, -0.015, 0.005)
+	dp.scale_min = 0.45
+	dp.scale_max = 1.15
+	dust.process_material = dp
+
+	var dqm: QuadMesh = QuadMesh.new()
+	dqm.size = Vector2(0.032, 0.032)
+	var dmat: StandardMaterial3D = StandardMaterial3D.new()
+	dmat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	dmat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	dmat.blend_mode = BaseMaterial3D.BLEND_MODE_ADD
+	dmat.billboard_mode = BaseMaterial3D.BILLBOARD_PARTICLES
+	dmat.depth_draw_mode = BaseMaterial3D.DEPTH_DRAW_DISABLED
+	dmat.albedo_color = Color(1.0, 0.96, 0.88, 0.30)
+	dmat.albedo_texture = _get_dust_mote_tex()
+	dqm.material = dmat
+	dust.draw_pass_1 = dqm
+	studio_root.add_child(dust)
+
+func _add_studio_box(pos: Vector3, sz: Vector3, mat: Material, rot_deg: Vector3 = Vector3.ZERO) -> void:
 	var mi: MeshInstance3D = MeshInstance3D.new()
 	var bm: BoxMesh = BoxMesh.new()
 	bm.size = sz
 	mi.mesh = bm
 	mi.material_override = mat
 	mi.position = pos
+	mi.rotation_degrees = rot_deg
+	mi.layers = 3
 	studio_root.add_child(mi)
 
 func _apply_static_ui_theme() -> void:
