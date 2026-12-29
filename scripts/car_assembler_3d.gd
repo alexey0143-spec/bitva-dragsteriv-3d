@@ -228,7 +228,7 @@ func _apply_custom_paint(col: Color) -> void:
 		if mi.mesh == null:
 			continue
 		for surf_i: int in range(mi.mesh.get_surface_count()):
-			var orig_mat: Material = mi.get_active_surface_material(surf_i)
+			var orig_mat: Material = mi.get_active_material(surf_i)
 			if orig_mat is StandardMaterial3D:
 				var std_mat: StandardMaterial3D = orig_mat as StandardMaterial3D
 				var mname: String = std_mat.resource_name
@@ -457,11 +457,14 @@ func _style_material(m: StandardMaterial3D) -> void:
 		m.uv1_scale = Vector3(2.0, 2.0, 2.0)
 		m.albedo_texture = _noise_tex("metal", 0.75, 1.0, 0.2)
 	elif n == "glass_tint":
-		m.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
-		var c: Color = m.albedo_color
-		m.albedo_color = Color(c.r * 0.45, c.g * 0.45, c.b * 0.45, 0.72)
-		m.roughness = 0.06
+		m.albedo_texture = null
+		m.roughness_texture = null
 		m.uv1_triplanar = false
+		m.albedo_color = Color(0.03, 0.04, 0.06, 0.85)
+		m.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+		m.roughness = 0.06
+		m.metallic = 0.25
+		m.cull_mode = BaseMaterial3D.CULL_BACK
 
 func _enhance_materials(meshes: Array[MeshInstance3D]) -> void:
 	var done: Dictionary = {}
@@ -523,21 +526,21 @@ func _build_filler(body_node: Node, model_path: String) -> void:
 	var minp: Vector3 = bb.position
 	var maxp: Vector3 = bb.position + bb.size
 	var cz: float = (minp.z + maxp.z) * 0.5
-	var floor_y: float = minp.y + 0.2
+	var floor_y: float = minp.y + 0.08
 	if model_path.contains("top_fuel"):
-		_add_filler_box(Vector3(0.0, 0.18, cz * 0.8), Vector3(0.35, 0.04, bb.size.z * 0.7), mat)
+		_add_filler_box(Vector3(0.0, 0.16, cz * 0.8), Vector3(0.32, 0.04, bb.size.z * 0.68), mat)
 		return
 	var w: float = bb.size.x
-	_add_filler_box(Vector3(0.0, floor_y, cz), Vector3(w * 0.8, 0.05, bb.size.z * 0.85), mat)
+	_add_filler_box(Vector3(0.0, floor_y, cz), Vector3(w * 0.74, 0.04, bb.size.z * 0.78), mat)
 	var eng: Node3D = _find_mount("Mount_Engine")
 	if eng != null:
-		var fz: float = eng.position.z - 0.65
-		_add_filler_box(Vector3(0.0, floor_y + 0.4, fz), Vector3(w * 0.8, 0.75, 0.04), mat)
+		var fz: float = eng.position.z - 0.58
+		_add_filler_box(Vector3(0.0, floor_y + 0.18, fz), Vector3(w * 0.66, 0.36, 0.04), mat)
 	for wn: String in ["Mount_Wheel_FL", "Mount_Wheel_FR", "Mount_Wheel_RL", "Mount_Wheel_RR"]:
 		var wm: Node3D = _find_mount(wn)
 		if wm == null:
 			continue
 		var sx: float = 1.0 if wm.position.x > 0.0 else -1.0
-		var wx: float = wm.position.x - sx * 0.3
-		_add_filler_box(Vector3(wx, wm.position.y + 0.1, wm.position.z), Vector3(0.04, 0.75, 0.9), mat)
-	_add_filler_box(Vector3(0.0, floor_y + 0.22, minp.z + bb.size.z * 0.12), Vector3(w * 0.75, 0.4, bb.size.z * 0.2), mat)
+		var wx: float = wm.position.x - sx * 0.28
+		_add_filler_box(Vector3(wx, wm.position.y, wm.position.z), Vector3(0.04, 0.34, 0.72), mat)
+	_add_filler_box(Vector3(0.0, floor_y + 0.12, minp.z + bb.size.z * 0.16), Vector3(w * 0.68, 0.24, bb.size.z * 0.18), mat)
