@@ -23,6 +23,8 @@ var show_fps: bool = false
 var freeroam_gearbox: String = "auto"
 var selected_circuit_track: String = "circuit_ring"
 var circuit_return_scene: String = "res://scenes/main_menu.tscn"
+var sound_enabled: bool = true
+var sound_volume: float = 0.80
 
 var _fps_layer: CanvasLayer = null
 var _fps_label: Label = null
@@ -714,13 +716,21 @@ func set_freeroam_gearbox(mode: String) -> void:
 	freeroam_gearbox = "manual" if mode == "manual" else "auto"
 	save_settings()
 
+func set_sound_settings(enabled: bool, vol: float) -> void:
+	sound_enabled = enabled
+	sound_volume = clampf(vol, 0.0, 1.0)
+	SoundManager.apply_settings(sound_enabled, sound_volume)
+	save_settings()
+
 func save_settings() -> void:
 	var sdata: Dictionary = {
 		"freeroam_car_id": freeroam_car_id,
 		"freeroam_max_tune": freeroam_max_tune,
 		"graphics_quality": graphics_quality,
 		"show_fps": show_fps,
-		"freeroam_gearbox": freeroam_gearbox
+		"freeroam_gearbox": freeroam_gearbox,
+		"sound_enabled": sound_enabled,
+		"sound_volume": sound_volume
 	}
 	var f: FileAccess = FileAccess.open(SETTINGS_PATH, FileAccess.WRITE)
 	if f != null:
@@ -728,6 +738,7 @@ func save_settings() -> void:
 
 func load_settings() -> void:
 	if not FileAccess.file_exists(SETTINGS_PATH):
+		SoundManager.apply_settings(sound_enabled, sound_volume)
 		return
 	var f: FileAccess = FileAccess.open(SETTINGS_PATH, FileAccess.READ)
 	if f == null:
@@ -743,8 +754,11 @@ func load_settings() -> void:
 		show_fps = bool(sd.get("show_fps", false))
 		var gb: String = str(sd.get("freeroam_gearbox", "auto"))
 		freeroam_gearbox = "manual" if gb == "manual" else "auto"
+		sound_enabled = bool(sd.get("sound_enabled", true))
+		sound_volume = clampf(float(sd.get("sound_volume", 0.80)), 0.0, 1.0)
 		if _fps_label != null:
 			_fps_label.visible = show_fps
+		SoundManager.apply_settings(sound_enabled, sound_volume)
 
 func get_circuit_reward(place: int) -> int:
 	if place < 1 or place > 3:
