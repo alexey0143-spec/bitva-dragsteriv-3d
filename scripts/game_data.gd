@@ -193,7 +193,7 @@ const CARS: Array = [
 ]
 
 const PART_CATEGORIES: Array[String] = [
-	"engine", "block", "pistons", "valves", "turbo", "nos", "gearbox", "tires", "chassis"
+	"engine", "block", "pistons", "cams", "valves", "turbo", "cooling", "fuel", "nos", "gearbox", "tires", "chassis"
 ]
 
 const PARTS: Dictionary = {
@@ -202,31 +202,55 @@ const PARTS: Dictionary = {
 			"id": "eng_stock", "name": "Рідний двигун авто (Сток)", "price": 0,
 			"model": "",
 			"desc": "Заводський об'єм і базова геометрія",
-			"is_stock": true, "disp_l": 0.0, "base_hp": 0.0, "weight": 0.0, "base_redline": 0.0
+			"is_stock": true, "disp_l": 0.0, "base_hp": 0.0, "weight": 0.0, "base_redline": 0.0, "tune_ceiling": 1.00
 		},
 		{
 			"id": "eng_i4_forged", "name": "I4 2.0L Turbo-Ready (Свап)", "price": 3200,
 			"model": "res://models/parts/eng_i4_forged.glb",
 			"desc": "2.0 л | 210 к.с. база | Легкий (-25 кг), крутильний",
-			"is_stock": false, "disp_l": 2.0, "base_hp": 210.0, "weight": -25.0, "base_redline": 7600.0
+			"is_stock": false, "disp_l": 2.0, "base_hp": 210.0, "weight": -25.0, "base_redline": 7600.0, "tune_ceiling": 1.04
 		},
 		{
-			"id": "eng_i6_2jz", "name": "I6 3.0L Twin-Cam 2JZ (Свап)", "price": 9800,
+			"id": "eng_rb26", "name": "RB26DETT 2.6L I6 (Свап)", "price": 8600,
 			"model": "res://models/parts/eng_i6_2jz.glb",
-			"desc": "3.0 л | 330 к.с. база | Легенда під велике турбо",
-			"is_stock": false, "disp_l": 3.0, "base_hp": 330.0, "weight": 35.0, "base_redline": 7400.0
+			"desc": "2.6 л | 315 к.с. база | 8200 RPM, високий потенціал",
+			"is_stock": false, "disp_l": 2.6, "base_hp": 315.0, "weight": 28.0, "base_redline": 8200.0, "tune_ceiling": 1.08
 		},
 		{
-			"id": "eng_v8_hemi", "name": "V8 7.0L Hemi Big-Block (Свап)", "price": 24000,
+			"id": "eng_i6_2jz", "name": "2JZ-GTE 3.0L I6 (Свап)", "price": 11500,
+			"model": "res://models/parts/eng_i6_2jz.glb",
+			"desc": "3.0 л | 350 к.с. база | Легенда під Big Single Turbo",
+			"is_stock": false, "disp_l": 3.0, "base_hp": 350.0, "weight": 35.0, "base_redline": 7600.0, "tune_ceiling": 1.12
+		},
+		{
+			"id": "eng_ls_v8", "name": "LS V8 6.2L Aluminum (Свап)", "price": 19500,
 			"model": "res://models/parts/eng_v8_hemi.glb",
-			"desc": "7.0 л | 540 к.с. база | Шалений момент з низів",
-			"is_stock": false, "disp_l": 7.0, "base_hp": 540.0, "weight": 85.0, "base_redline": 6500.0
+			"desc": "6.2 л | 465 к.с. база | Компактний V8 для сліперів (+52 кг)",
+			"is_stock": false, "disp_l": 6.2, "base_hp": 465.0, "weight": 52.0, "base_redline": 6800.0, "tune_ceiling": 1.14
 		},
 		{
-			"id": "eng_v8_top_fuel", "name": "V8 8.2L Nitro Pro-Billet (Свап)", "price": 92000,
+			"id": "eng_v8_hemi", "name": "V8 7.0L Hemi Big-Block (Свап)", "price": 26000,
+			"model": "res://models/parts/eng_v8_hemi.glb",
+			"desc": "7.0 л | 560 к.с. база | Шалений момент з низів",
+			"is_stock": false, "disp_l": 7.0, "base_hp": 560.0, "weight": 85.0, "base_redline": 6500.0, "tune_ceiling": 1.15
+		},
+		{
+			"id": "eng_v10", "name": "V10 5.2L Racing (Свап)", "price": 46000,
+			"model": "res://models/parts/eng_v8_hemi.glb",
+			"desc": "5.2 л | 660 к.с. база | 8600 RPM, вибуховий характер (+68 кг)",
+			"is_stock": false, "disp_l": 5.2, "base_hp": 660.0, "weight": 68.0, "base_redline": 8600.0, "tune_ceiling": 1.20
+		},
+		{
+			"id": "eng_w16", "name": "W16 8.0L Hyper-Swap (Свап)", "price": 82000,
 			"model": "res://models/parts/eng_v8_top_fuel.glb",
-			"desc": "8.2 л | 1380 к.с. база | Гоночний драг-монстр",
-			"is_stock": false, "disp_l": 8.2, "base_hp": 1380.0, "weight": 110.0, "base_redline": 8400.0
+			"desc": "8.0 л | 1240 к.с. база | Гіперкар-свап у будь-який кузов (+125 кг)",
+			"is_stock": false, "disp_l": 8.0, "base_hp": 1240.0, "weight": 125.0, "base_redline": 7200.0, "tune_ceiling": 1.25
+		},
+		{
+			"id": "eng_v8_top_fuel", "name": "V8 8.2L Nitro Pro-Billet (Свап)", "price": 105000,
+			"model": "res://models/parts/eng_v8_top_fuel.glb",
+			"desc": "8.2 л | 1420 к.с. база | Гоночний драг-монстр",
+			"is_stock": false, "disp_l": 8.2, "base_hp": 1420.0, "weight": 110.0, "base_redline": 8400.0, "tune_ceiling": 1.28
 		}
 	],
 	"block": [
@@ -281,6 +305,32 @@ const PARTS: Dictionary = {
 			"hp_mult": 1.22, "weight": -26.0, "max_boost": 4.2, "redline_add": 1400.0
 		}
 	],
+	"cams": [
+		{
+			"id": "cam_stock", "name": "Сток вали та шатуни", "price": 0,
+			"model": "",
+			"desc": "Заводська міцність і фази газорозподілу",
+			"hp_mult": 1.00, "weight": 0.0, "redline_add": 0.0, "boost_limit_add": 0.0
+		},
+		{
+			"id": "cam_street", "name": "Ковані шатуни + Спорт вали 264°", "price": 3600,
+			"model": "",
+			"desc": "+500 RPM | +0.45 Bar запас міцності | x1.08 к.с.",
+			"hp_mult": 1.08, "weight": -5.0, "redline_add": 500.0, "boost_limit_add": 0.45
+		},
+		{
+			"id": "cam_race", "name": "Кована ШПГ + Агресивні вали 288°", "price": 11500,
+			"model": "",
+			"desc": "+1050 RPM | +0.95 Bar запас міцності | x1.16 к.с.",
+			"hp_mult": 1.16, "weight": -11.0, "redline_add": 1050.0, "boost_limit_add": 0.95
+		},
+		{
+			"id": "cam_pro", "name": "Титанові вали Pro-Drag 304°", "price": 28000,
+			"model": "",
+			"desc": "+1600 RPM | +1.50 Bar запас міцності | x1.24 к.с.",
+			"hp_mult": 1.24, "weight": -16.0, "redline_add": 1600.0, "boost_limit_add": 1.50
+		}
+	],
 	"valves": [
 		{
 			"id": "val_2v", "name": "ГБЦ 2 клапани / цил. (SOHC 2V)", "price": 0,
@@ -313,58 +363,111 @@ const PARTS: Dictionary = {
 	],
 	"turbo": [
 		{
-			"id": "trb_none", "name": "Атмосферний впуск (NA)", "price": 0,
+			"id": "trb_none", "name": "Атмосферний впуск (Сток NA)", "price": 0,
 			"model": "", "mount": "Mount_Turbo", "type": "na", "boost_type": "na",
 			"desc": "0.0 Bar | Миттєвий відгук без турболагу",
-			"boost_bar": 0.0, "boost_eff": 0.0, "spool_rate": 0.0, "spool_rpm_min": 0.0, "weight": 0.0
+			"boost_bar": 0.0, "boost_eff": 0.0, "spool_rate": 0.0, "spool_rpm_min": 0.0, "weight": 0.0,
+			"na_hp_mult": 1.0, "redline_add": 0.0
 		},
 		{
-			"id": "trb_s1", "name": "Турбіна Stage 1 Street (1.0 Bar)", "price": 2400,
+			"id": "trb_itb", "name": "Атмо ITB (Індивідуальні дроселі)", "price": 4200,
+			"model": "", "mount": "Mount_Turbo", "type": "itb", "boost_type": "itb",
+			"desc": "Миттєвий відгук | +1200 RPM | x1.24 к.с. без турбоями",
+			"boost_bar": 0.0, "boost_eff": 0.0, "spool_rate": 0.0, "spool_rpm_min": 0.0, "weight": -6.0,
+			"na_hp_mult": 1.24, "redline_add": 1200.0
+		},
+		{
+			"id": "trb_s1", "name": "Single Turbo Stage 1 Street (1.0 Bar)", "price": 2400,
 			"model": "res://models/parts/turbo_single_kit.glb", "mount": "Mount_Turbo", "type": "turbo", "boost_type": "turbo",
 			"desc": "Ранній спул з 2800 RPM | Малий лаг",
 			"boost_bar": 1.0, "boost_eff": 0.42, "spool_rate": 2.5, "spool_rpm_min": 2800.0, "weight": 18.0
 		},
 		{
-			"id": "trb_s2", "name": "Турбіна Stage 2 Sport BB (1.8 Bar)", "price": 8800,
+			"id": "trb_s2", "name": "Single Turbo Stage 2 Sport BB (1.8 Bar)", "price": 8800,
 			"model": "res://models/parts/turbo_stage2_sport.glb", "mount": "Mount_Turbo", "type": "turbo", "boost_type": "turbo",
 			"desc": "Шарикопідшипник | Спул з 3600 RPM",
 			"boost_bar": 1.8, "boost_eff": 0.48, "spool_rate": 2.0, "spool_rpm_min": 3600.0, "weight": 24.0
 		},
 		{
-			"id": "trb_s3", "name": "Турбіна Stage 3 Pro-Mod 98mm (2.8 Bar)", "price": 26500,
+			"id": "trb_s3", "name": "Big Single Turbo 98mm (2.8 Bar)", "price": 26500,
 			"model": "res://models/parts/turbo_stage3_promod.glb", "mount": "Mount_Turbo", "type": "turbo", "boost_type": "turbo",
-			"desc": "Величезний равлик: сильний лаг до 4600 RPM, вибух на верхах",
-			"boost_bar": 2.8, "boost_eff": 0.52, "spool_rate": 1.35, "spool_rpm_min": 4600.0, "weight": 34.0
+			"desc": "Турбояма до 4600 RPM, вибуховий пінок на верхах!",
+			"boost_bar": 2.8, "boost_eff": 0.53, "spool_rate": 1.35, "spool_rpm_min": 4600.0, "weight": 34.0
 		},
 		{
-			"id": "trb_twin", "name": "Бі-Турбо Pro Symmetrical (3.4 Bar)", "price": 48000,
-			"model": "res://models/parts/turbo_twin_kit.glb", "mount": "Mount_Turbo", "type": "turbo", "boost_type": "twin_turbo",
-			"desc": "2 турбіни: швидший спул з 3800 RPM і шалений потік",
-			"boost_bar": 3.4, "boost_eff": 0.54, "spool_rate": 2.15, "spool_rpm_min": 3800.0, "weight": 44.0
+			"id": "trb_twin", "name": "Twin-Turbo Pro Symmetrical (3.4 Bar)", "price": 48000,
+			"model": "res://models/parts/turbo_twin_kit.glb", "mount": "Mount_Turbo", "type": "twin_turbo", "boost_type": "twin_turbo",
+			"desc": "2 турбіни: рівна тяга з 3400 RPM і шалений потік",
+			"boost_bar": 3.4, "boost_eff": 0.54, "spool_rate": 2.45, "spool_rpm_min": 3400.0, "weight": 44.0
 		},
 		{
-			"id": "sc_s1", "name": "Відцентровий нагнітач ProCharger (1.2 Bar)", "price": 3500,
+			"id": "sc_s1", "name": "Компресор ProCharger (1.2 Bar)", "price": 3500,
 			"model": "res://models/parts/sc_centrifugal.glb", "mount": "Mount_Turbo", "type": "centrifugal", "boost_type": "supercharger",
-			"desc": "Буст росте як квадрат обертів (максимум біля відсічки)",
+			"desc": "Відцентровий наддув: росте до відсічки без лагу",
 			"boost_bar": 1.2, "boost_eff": 0.44, "spool_rate": 7.0, "spool_rpm_min": 1800.0, "weight": 21.0
 		},
 		{
-			"id": "sc_s2", "name": "Гвинтовий компресор Whipple (1.8 Bar)", "price": 12500,
+			"id": "sc_s2", "name": "Компресор Whipple Screw (1.8 Bar)", "price": 12500,
 			"model": "res://models/parts/sc_twin_screw.glb", "mount": "Mount_Blower", "type": "screw", "boost_type": "supercharger",
-			"desc": "Миттєвий буст з холостих, рівна полиця моменту",
+			"desc": "Миттєвий момент з холостих, рівна полиця бусту",
 			"boost_bar": 1.8, "boost_eff": 0.46, "spool_rate": 11.0, "spool_rpm_min": 1200.0, "weight": 36.0
 		},
 		{
-			"id": "sc_s3", "name": "Нагнітач Roots 14-71 Blower (3.2 Bar)", "price": 43000,
+			"id": "sc_s3", "name": "Компресор Roots 14-71 Blower (3.2 Bar)", "price": 43000,
 			"model": "res://models/parts/supercharger_blower.glb", "mount": "Mount_Blower", "type": "roots", "boost_type": "supercharger",
-			"desc": "Хромований монстр: миттєвий підрив зі старту!",
+			"desc": "Максимальний момент зі старту, хромований нагнітач!",
 			"boost_bar": 3.2, "boost_eff": 0.47, "spool_rate": 13.0, "spool_rpm_min": 1100.0, "weight": 64.0
+		}
+	],
+	"cooling": [
+		{
+			"id": "cool_stock", "name": "Сток радіатор", "price": 0, "model": "",
+			"desc": "Базове охолодження (гріється на 1–2 км під бустом)",
+			"cool_mult": 1.0, "heat_resist": 1.0, "weight": 0.0
+		},
+		{
+			"id": "cool_alu", "name": "Алюмінієвий радіатор + FMIC", "price": 2600, "model": "",
+			"desc": "-22% нагріву на довгій дистанції | +35% охолодження",
+			"cool_mult": 1.35, "heat_resist": 0.78, "weight": 8.0
+		},
+		{
+			"id": "cool_race", "name": "Інтеркулер 4\" + Маслокулер", "price": 8200, "model": "",
+			"desc": "-44% нагріву на 1000–2000 м | +75% охолодження",
+			"cool_mult": 1.75, "heat_resist": 0.56, "weight": 14.0
+		},
+		{
+			"id": "cool_ice", "name": "Водяний інтеркулер Ice-Box Pro", "price": 21000, "model": "",
+			"desc": "-65% нагріву на 2 км | Макс. стабільність бусту",
+			"cool_mult": 2.30, "heat_resist": 0.35, "weight": 22.0
+		}
+	],
+	"fuel": [
+		{
+			"id": "fuel_98", "name": "Бензин А-98 (Сток)", "price": 0, "model": "",
+			"desc": "Стандартне пальне без бонусів",
+			"hp_mult": 1.00, "cool_bonus": 0.0, "boost_limit_add": 0.0, "weight": 0.0
+		},
+		{
+			"id": "fuel_e85", "name": "Спирт E85 (Біоетанол)", "price": 2200, "model": "",
+			"desc": "+9% к.с. | +0.35 Bar ліміт | Охолоджує камеру (+22%)",
+			"hp_mult": 1.09, "cool_bonus": 0.22, "boost_limit_add": 0.35, "weight": 0.0
+		},
+		{
+			"id": "fuel_wmi", "name": "Водометанол (Вприск WMI)", "price": 6800, "model": "",
+			"desc": "+15% к.с. | +0.65 Bar ліміт | Сильне охолодження (+42%)",
+			"hp_mult": 1.15, "cool_bonus": 0.42, "boost_limit_add": 0.65, "weight": 10.0
+		},
+		{
+			"id": "fuel_nitro", "name": "Нітрометан Pro Racing", "price": 24000, "model": "",
+			"desc": "+28% к.с. | +0.90 Bar ліміт | Топове пальне (+35% охол.)",
+			"hp_mult": 1.28, "cool_bonus": 0.35, "boost_limit_add": 0.90, "weight": 6.0
 		}
 	],
 	"nos": [
 		{"id": "nos_none", "name": "Немає NOS", "price": 0, "model": "", "desc": "Без закису азоту", "nos_hp": 0.0, "nos_time": 0.0, "weight": 0.0},
-		{"id": "nos_100", "name": "NOS Dual Kit (+125 к.с.)", "price": 1800, "model": "res://models/parts/nos_nitrous_kit.glb", "desc": "+125 к.с. на 3.0 сек", "nos_hp": 125.0, "nos_time": 3.0, "weight": 14.0},
-		{"id": "nos_350", "name": "NOS Pro Direct Port (+380 к.с.)", "price": 14000, "model": "res://models/parts/nos_nitrous_kit.glb", "desc": "+380 к.с. на 4.2 сек", "nos_hp": 380.0, "nos_time": 4.2, "weight": 20.0}
+		{"id": "nos_100", "name": "Сухий NOS (Dry Shot +115 к.с.)", "price": 1800, "model": "res://models/parts/nos_nitrous_kit.glb", "desc": "М'який удар +115 к.с. на 3.2 сек", "nos_hp": 115.0, "nos_time": 3.2, "weight": 12.0},
+		{"id": "nos_wet", "name": "Мокрий NOS (Wet Direct +240 к.с.)", "price": 6400, "model": "res://models/parts/nos_nitrous_kit.glb", "desc": "Потужний вприск +240 к.с. на 3.8 сек", "nos_hp": 240.0, "nos_time": 3.8, "weight": 16.0},
+		{"id": "nos_350", "name": "Подвійний балон Pro (+420 к.с.)", "price": 16000, "model": "res://models/parts/nos_nitrous_kit.glb", "desc": "Максимальний тиск +420 к.с. на 5.5 сек", "nos_hp": 420.0, "nos_time": 5.5, "weight": 24.0}
 	],
 	"gearbox": [
 		{

@@ -163,8 +163,11 @@ func compile_specs() -> Dictionary:
 	var eng: Dictionary = get_installed_part("engine")
 	var blk: Dictionary = get_installed_part("block")
 	var pis: Dictionary = get_installed_part("pistons")
+	var cam: Dictionary = get_installed_part("cams")
 	var val: Dictionary = get_installed_part("valves")
 	var trb: Dictionary = get_installed_part("turbo")
+	var cool: Dictionary = get_installed_part("cooling")
+	var fuel: Dictionary = get_installed_part("fuel")
 	var nos: Dictionary = get_installed_part("nos")
 	var gb: Dictionary = get_installed_part("gearbox")
 	var tir: Dictionary = get_installed_part("tires")
@@ -175,9 +178,26 @@ func compile_specs() -> Dictionary:
 	var disp_l: float = float(car.get("base_disp", 2.0)) if is_stock_eng else float(eng["disp_l"])
 	var core_redline: float = float(car.get("base_redline", 6500.0)) if is_stock_eng else float(eng["base_redline"])
 	var eng_model: String = str(car["stock_eng"]) if is_stock_eng else str(eng["model"])
+	var tune_ceiling: float = float(eng.get("tune_ceiling", 1.0))
 
-	var redline: float = clampf(core_redline + float(pis["redline_add"]) + float(val["redline_add"]), 5500.0, 10800.0)
-	var na_hp: float = core_hp * float(blk["hp_mult"]) * float(pis["hp_mult"]) * float(val["hp_mult"])
+	var redline: float = clampf(
+		core_redline
+		+ float(pis["redline_add"])
+		+ float(cam.get("redline_add", 0.0))
+		+ float(val["redline_add"])
+		+ float(trb.get("redline_add", 0.0)),
+		5500.0, 11500.0
+	)
+	var na_hp: float = (
+		core_hp
+		* tune_ceiling
+		* float(blk["hp_mult"])
+		* float(pis["hp_mult"])
+		* float(cam.get("hp_mult", 1.0))
+		* float(val["hp_mult"])
+		* float(trb.get("na_hp_mult", 1.0))
+		* float(fuel.get("hp_mult", 1.0))
+	)
 
 	var boost_bar: float = float(trb["boost_bar"])
 	var boost_eff: float = float(trb.get("boost_eff", 0.45))
@@ -200,8 +220,11 @@ func compile_specs() -> Dictionary:
 		+ float(eng["weight"])
 		+ float(blk["weight"])
 		+ float(pis["weight"])
+		+ float(cam.get("weight", 0.0))
 		+ float(val["weight"])
 		+ float(trb["weight"])
+		+ float(cool.get("weight", 0.0))
+		+ float(fuel.get("weight", 0.0))
 		+ float(nos["weight"])
 		+ float(gb["weight"])
 		+ float(tir["weight"])
@@ -221,12 +244,17 @@ func compile_specs() -> Dictionary:
 
 	var blk_limit: float = float(blk["max_boost"])
 	var pis_limit: float = float(pis["max_boost"])
-	# Реальна межа міцності двигуна визначається слабкою ланкою (блок або поршні) + невеликий запас від сильнішого вузла
+	var extra_limit: float = float(cam.get("boost_limit_add", 0.0)) + float(fuel.get("boost_limit_add", 0.0))
+	# Реальна межа міцності двигуна визначається слабкою ланкою (блок або поршні) + запас від ковки/валів і пального
 	var min_limit: float = minf(blk_limit, pis_limit)
 	var max_limit: float = maxf(blk_limit, pis_limit)
-	var max_safe_boost: float = min_limit + (max_limit - min_limit) * 0.15
+	var max_safe_boost: float = min_limit + (max_limit - min_limit) * 0.15 + extra_limit
 	var overboost_bar: float = maxf(0.0, boost_bar - max_safe_boost)
 	var turbo_overboost: bool = overboost_bar > 0.02
+
+	var fuel_cool: float = float(fuel.get("cool_bonus", 0.0))
+	var cool_mult: float = float(cool.get("cool_mult", 1.0)) + fuel_cool
+	var heat_resist: float = clampf(float(cool.get("heat_resist", 1.0)) * (1.0 - fuel_cool * 0.35), 0.20, 1.0)
 
 	var warnings: Array[String] = []
 	if turbo_overboost:
@@ -273,6 +301,8 @@ func compile_specs() -> Dictionary:
 		"redline": redline,
 		"max_safe_boost": max_safe_boost,
 		"overboost_bar": overboost_bar,
+		"cool_mult": cool_mult,
+		"heat_resist": heat_resist,
 		"engine_model": eng_model,
 		"pistons_model": str(pis["model"]),
 		"valves_model": str(val["model"]),
@@ -334,7 +364,7 @@ func record_best_time(t: float) -> void:
 		save_game()
 
 func get_quick_race_reward(distance_m: int) -> int:
-	var car: Dictionary = get_current_car()
+	var car: Dictionary = get_current_car_data()
 	var tier: int = clampi(int(car.get("tier", 1)), 1, 5)
 	var base: float = 250.0
 	if tier == 2:

@@ -1064,13 +1064,13 @@ func _update_lights(delta: float) -> void:
 func _step_boost_pressure(dt: float, rpm: float, redline: float, throttle: float, load_factor: float) -> void:
 	var max_b: float = float(specs["boost_max"])
 	var btype: String = str(specs.get("boost_type", "na"))
-	if max_b <= 0.0 or btype == "na":
+	if max_b <= 0.0 or btype == "na" or btype == "itb":
 		p_boost = 0.0
 		return
 
 	if throttle <= 0.05:
 		# Скидання тиску через BOV / байпас при закритті дроселя або перемиканні
-		var dump_rate: float = 5.5 if btype == "turbo" else 9.0
+		var dump_rate: float = 5.5 if (btype == "turbo" or btype == "twin_turbo") else 9.0
 		p_boost = maxf(0.0, p_boost - dump_rate * dt)
 		return
 
@@ -1085,14 +1085,15 @@ func _step_boost_pressure(dt: float, rpm: float, redline: float, throttle: float
 		var target_cent: float = max_b * clampf(rpm_ratio * rpm_ratio, 0.06, 1.0)
 		p_boost = lerpf(p_boost, target_cent, clampf(dt * float(specs["spool_rate"]), 0.0, 1.0))
 	else:
-		# Турбіна / Бі-Турбо: реальний турболаг — спул залежить від потоку вихлопу (RPM вище порогу та навантаження)
+		# Single Turbo / Twin-Turbo: реальний турболаг — спул залежить від потоку вихлопу
 		var spool_min: float = float(specs.get("spool_rpm_min", 3000.0))
-		if rpm < spool_min * 0.72:
+		var low_cut: float = 0.64 if btype == "twin_turbo" else 0.72
+		if rpm < spool_min * low_cut:
 			p_boost = maxf(0.0, p_boost - 1.6 * dt)
 		else:
-			var flow_norm: float = clampf((rpm - spool_min * 0.65) / maxf(1200.0, redline - spool_min * 0.65), 0.05, 1.15)
-			var target_trb: float = max_b * clampf(flow_norm * 1.15, 0.15, 1.0)
-			var spool_spd: float = float(specs["spool_rate"]) * flow_norm * (0.45 + 0.55 * load_factor)
+			var flow_norm: float = clampf((rpm - spool_min * 0.62) / maxf(1200.0, redline - spool_min * 0.62), 0.08, 1.15)
+			var target_trb: float = max_b * clampf(flow_norm * (1.25 if btype == "twin_turbo" else 1.15), 0.18, 1.0)
+			var spool_spd: float = float(specs["spool_rate"]) * flow_norm * (0.50 + 0.50 * load_factor)
 			if p_boost < target_trb:
 				p_boost = minf(target_trb, p_boost + spool_spd * dt)
 			else:
@@ -1121,17 +1122,21 @@ func _compute_engine_torque_nm(rpm: float, redline: float, active_nos_hp: float,
 	if active_nos_hp > 0.0:
 		tq += (active_nos_hp * 7127.0) / maxf(2200.0, rpm)
 
-	# Передув понад міцність блоку/поршнів -> перегрів/детонація на верхах та втрата потужності
+	# Передув і тривалий нагрів на довгій дистанції (1000–2000 м) з урахуванням охолодження та пального
 	var safe_b: float = float(specs.get("max_safe_boost", 2.0))
+	var cool_mult: float = float(specs.get("cool_mult", 1.0))
+	var heat_res: float = float(specs.get("heat_resist", 1.0))
 	if p_boost > safe_b + 0.03:
 		var excess: float = p_boost - safe_b
-		p_engine_heat = clampf(p_engine_heat + excess * (0.28 + 0.45 * rpm_norm) * dt, 0.0, 1.0)
+		p_engine_heat = clampf(p_engine_heat + excess * (0.28 + 0.45 * rpm_norm) * heat_res * dt, 0.0, 1.0)
 		if p_engine_heat > 0.35 and not p_overheat_warned:
 			p_overheat_warned = true
 			status_lbl.text = "ДЕТОНАЦІЯ! ПЕРЕДУВ МОТОРА!"
 			feedback_timer = 1.1
 	else:
-		p_engine_heat = maxf(0.0, p_engine_heat - 0.12 * dt)
+		var long_heat: float = (p_boost * 0.022 + (0.018 if rpm_norm > 0.82 else 0.0)) * heat_res if race_distance_m >= 900.0 else 0.0
+		var cool_rate: float = 0.09 * cool_mult
+		p_engine_heat = clampf(p_engine_heat + (long_heat - cool_rate) * dt, 0.0, 1.0)
 
 	if p_engine_heat > 0.15:
 		var loss: float = clampf(p_engine_heat * 0.42 * (0.5 + 0.5 * rpm_norm), 0.0, 0.45)
