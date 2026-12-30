@@ -21,6 +21,8 @@ var freeroam_max_tune: bool = false
 var graphics_quality: String = "medium"
 var show_fps: bool = false
 var freeroam_gearbox: String = "auto"
+var selected_circuit_track: String = "circuit_ring"
+var circuit_return_scene: String = "res://scenes/main_menu.tscn"
 
 var _fps_layer: CanvasLayer = null
 var _fps_label: Label = null
@@ -743,3 +745,14 @@ func load_settings() -> void:
 		freeroam_gearbox = "manual" if gb == "manual" else "auto"
 		if _fps_label != null:
 			_fps_label.visible = show_fps
+
+func get_circuit_reward(place: int) -> int:
+	if place < 1 or place > 3:
+		return 0
+	var cd: Dictionary = get_current_car_data()
+	var tier: int = clampi(int(cd.get("tier", 1)), 1, 5)
+	var base_table: Array = [400.0, 850.0, 1600.0, 2800.0, 4500.0]
+	var base: float = float(base_table[tier - 1])
+	var place_mult: float = 1.0 if place == 1 else (0.60 if place == 2 else 0.35)
+	return int(roundf((base * place_mult) / 10.0)) * 10
+

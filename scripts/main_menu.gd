@@ -354,18 +354,22 @@ func _build_ui() -> void:
 	center_panel.anchor_bottom = 0.5
 	center_panel.offset_left = -170.0
 	center_panel.offset_right = 170.0
-	center_panel.offset_top = -142.0
-	center_panel.offset_bottom = 172.0
+	center_panel.offset_top = -170.0
+	center_panel.offset_bottom = 200.0
 	BeamNG.style_panel(center_panel, BeamNG.BG_PANEL, BeamNG.BORDER_SUBTLE, 5)
 	root.add_child(center_panel)
 
 	var menu_vbox: VBoxContainer = VBoxContainer.new()
-	menu_vbox.add_theme_constant_override("separation", 10)
+	menu_vbox.add_theme_constant_override("separation", 9)
 	center_panel.add_child(menu_vbox)
 
 	var btn_career: Button = _make_menu_btn("КАР'ЄРА", true)
 	btn_career.pressed.connect(_on_career_pressed)
 	menu_vbox.add_child(btn_career)
+
+	var btn_circuit: Button = _make_menu_btn("ПЕРЕГОНИ", false)
+	btn_circuit.pressed.connect(_on_circuit_pressed)
+	menu_vbox.add_child(btn_circuit)
 
 	var btn_freeroam: Button = _make_menu_btn("ВІЛЬНА ГРА", false)
 	btn_freeroam.pressed.connect(_on_freeroam_pressed)
@@ -480,6 +484,14 @@ func _update_subtitle() -> void:
 
 func _on_career_pressed() -> void:
 	get_tree().change_scene_to_file.call_deferred("res://scenes/garage_3d.tscn")
+
+func _on_circuit_pressed() -> void:
+	var path: String = "res://scenes/circuit_race_3d.tscn"
+	if ResourceLoader.exists(path):
+		GameManager.circuit_return_scene = "res://scenes/main_menu.tscn"
+		get_tree().change_scene_to_file.call_deferred(path)
+	else:
+		_show_toast("Режим завантажується...")
 
 func _on_freeroam_pressed() -> void:
 	var path: String = "res://scenes/freeroam_3d.tscn"
