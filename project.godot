@@ -19,6 +19,11 @@ config/features=PackedStringArray("4.8", "Mobile")
 GameManager="*res://scripts/game_manager.gd"
 SoundManager="*res://scripts/sound_manager.gd"
 
+[audio]
+
+driver/output_latency=15
+driver/output_latency.web=30
+
 [display]
 
 window/size/viewport_width=1280

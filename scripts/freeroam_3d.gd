@@ -150,7 +150,7 @@ func _load_car(car_id: String, max_tune: bool) -> void:
 	SoundManager.start_vehicle_audio(eng_p, b_t)
 
 func _exit_tree() -> void:
-	SoundManager.stop_vehicle_audio()
+	SoundManager.fade_out_engine(0.25)
 
 func _reset_car() -> void:
 	car_body.position = Vector3(0.0, 0.2, 0.0)
@@ -573,18 +573,24 @@ func _cycle_cam() -> void:
 	cam_btn.text = "КАМЕРА: " + CAM_NAMES[cam_mode]
 
 func _go_menu() -> void:
-	get_tree().change_scene_to_file("res://scenes/main_menu.tscn")
+	SoundManager.fade_out_engine(0.3)
+	get_tree().change_scene_to_file.call_deferred("res://scenes/main_menu.tscn")
 
 func _open_popup(kind: String) -> void:
 	popup_kind = kind
 	popup_bg.visible = true
 	touch_active.clear()
 	mouse_btns.clear()
+	SoundManager.fade_out_engine(0.35)
 	_rebuild_popup()
 
 func _close_popup() -> void:
 	popup_kind = ""
 	popup_bg.visible = false
+	var cd: Dictionary = GameData.get_car_by_id(GameManager.freeroam_car_id)
+	var eng_p: String = SoundManager.detect_engine_profile({"car_model": str(cd["model"])})
+	var b_t: String = "single_turbo" if boost_max > 0.05 else "none"
+	SoundManager.start_vehicle_audio(eng_p, b_t)
 
 func _rebuild_popup() -> void:
 	for c: Node in popup_list.get_children():
