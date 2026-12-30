@@ -231,6 +231,10 @@ func _load_player_specs() -> void:
 	p_nos_left = p_nos_max_t
 	car_mesh.build_car(p_specs)
 	car_mesh.set_night_headlights(str(track_cfg.get("theme", "day")) == "night", true)
+	SoundManager.start_vehicle_audio(SoundManager.detect_engine_profile(p_specs), SoundManager.detect_boost_type(p_specs))
+
+func _exit_tree() -> void:
+	SoundManager.stop_vehicle_audio()
 
 func _start_track(tid: String) -> void:
 	GameManager.selected_circuit_track = tid
@@ -1279,8 +1283,11 @@ func _step_player(delta: float) -> void:
 		if rpm > p_redline * 0.91 and gear < GEAR_RATIOS.size() and v_fwd > 2.0:
 			gear += 1
 			car_mesh.trigger_backfire(0.10)
+			SoundManager.play_shift(boost > 0.25)
+			SoundManager.play_backfire()
 		elif rpm < p_redline * 0.42 and gear > 1:
 			gear -= 1
+			SoundManager.play_shift(false)
 
 	var steer_lim: float = 2.35 / (1.0 + spd * 0.030)
 	steer_cur = lerpf(steer_cur, steer_in * steer_lim, clampf(delta * 9.5, 0.0, 1.0))
@@ -1343,6 +1350,10 @@ func _step_player(delta: float) -> void:
 	var smoking: bool = on_floor and slip_val > 0.28 and spd > 3.5
 	smoke_l.emitting = smoking
 	smoke_r.emitting = smoking
+	if popup_bg.visible or p_finished:
+		SoundManager.update_vehicle_audio(950.0, p_redline, 0.0, 0.0, false, 0.0)
+	else:
+		SoundManager.update_vehicle_audio(rpm, p_redline, gas, boost / maxf(0.1, p_boost_max), nos_on, slip_val if on_floor else 0.0)
 
 func _step_bots(delta: float) -> void:
 	if not race_started:
@@ -1526,6 +1537,7 @@ func _update_progress_and_hud(delta: float) -> void:
 
 func _finish_player_race() -> void:
 	p_finished = true
+	SoundManager.play_sfx("finish", 1.0, 0.78)
 	p_finish_time = race_time
 	var final_place: int = clampi(finished_count + 1, 1, 4)
 	p_finish_place = final_place

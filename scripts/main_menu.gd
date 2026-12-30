@@ -41,6 +41,7 @@ func _ready() -> void:
 	_build_ui()
 	_rebuild_background(active_bg_map)
 	_update_subtitle()
+	SoundManager.stop_vehicle_audio()
 
 func _process(delta: float) -> void:
 	cam_angle += delta * 0.14
@@ -597,6 +598,26 @@ func _rebuild_modal_content() -> void:
 			{"label": "Механіка", "val": "manual"}
 		], GameManager.freeroam_gearbox, _on_set_gearbox)
 
+		_add_setting_row("Звук:", [
+			{"label": "Увімк", "val": "on"},
+			{"label": "Вимк", "val": "off"}
+		], "on" if GameManager.sound_enabled else "off", _on_set_sound)
+
+		var vol_lbl: Label = Label.new()
+		vol_lbl.text = "Гучність звуку: %d%%" % int(roundf(GameManager.sound_volume * 100.0))
+		vol_lbl.add_theme_font_size_override("font_size", 13)
+		vol_lbl.add_theme_color_override("font_color", BeamNG.TEXT_MUTED)
+		modal_content.add_child(vol_lbl)
+
+		var vol_sl: HSlider = HSlider.new()
+		vol_sl.min_value = 0.0
+		vol_sl.max_value = 100.0
+		vol_sl.step = 5.0
+		vol_sl.value = roundf(GameManager.sound_volume * 100.0)
+		UIHelpers.style_mobile_slider(vol_sl)
+		vol_sl.value_changed.connect(_on_set_volume.bind(vol_lbl))
+		modal_content.add_child(vol_sl)
+
 		var sep: HSeparator = HSeparator.new()
 		modal_content.add_child(sep)
 
@@ -657,10 +678,22 @@ func _on_set_fps(v: String) -> void:
 	_rebuild_modal_content()
 
 func _on_set_gearbox(mode: String) -> void:
+	SoundManager.play_ui_click()
 	GameManager.set_freeroam_gearbox(mode)
 	_rebuild_modal_content()
 
+func _on_set_sound(v: String) -> void:
+	GameManager.set_sound_settings(v == "on", GameManager.sound_volume)
+	SoundManager.play_ui_click()
+	_rebuild_modal_content()
+
+func _on_set_volume(v: float, lbl: Label) -> void:
+	GameManager.set_sound_settings(GameManager.sound_enabled, v / 100.0)
+	if lbl != null:
+		lbl.text = "Гучність звуку: %d%%" % int(roundf(v))
+
 func _on_reset_career_pressed() -> void:
+	SoundManager.play_ui_click()
 	if not reset_confirm_armed:
 		reset_confirm_armed = true
 		_rebuild_modal_content()

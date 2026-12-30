@@ -104,6 +104,7 @@ var race_time: float = 0.0
 var feedback_timer: float = 0.0
 var _last_ui_dt: float = 0.016
 var _staging_pop_cd: float = 0.0
+var _tree_beep_step: int = 0
 
 var smoke_left: GPUParticles3D = null
 var smoke_right: GPUParticles3D = null
@@ -166,6 +167,10 @@ func _ready() -> void:
 	finish_actions.visible = false
 	_update_nos_btn_visual()
 	status_lbl.text = "%s (%s)\nТРИМАЙ ЗЧЕПЛЕННЯ + ГАЗ (2-STEP LAUNCH)!" % [round_banner, dist_label]
+	SoundManager.start_vehicle_audio(SoundManager.detect_engine_profile(specs), SoundManager.detect_boost_type(specs))
+
+func _exit_tree() -> void:
+	SoundManager.stop_vehicle_audio()
 
 func _apply_hud_theme() -> void:
 	BeamNG.style_panel(telemetry_bg, BeamNG.BG_PANEL, BeamNG.BORDER_SUBTLE, 5)
@@ -1049,6 +1054,8 @@ func _physics_process(delta: float) -> void:
 		var warmup_spin: float = 0.85 if (gas_held and not clutch_held and p_rpm > 2400.0) else 0.0
 		player_car.spin_wheels(delta, 0.0, warmup_spin, 0.0)
 		bot_car.spin_wheels(delta, 0.0, 0.0, 0.0)
+		var b_norm_s: float = p_boost / maxf(0.1, float(specs["boost_max"]))
+		SoundManager.update_vehicle_audio(p_rpm, float(specs["redline"]), 1.0 if gas_held else 0.0, b_norm_s, false, warmup_spin)
 		_update_camera(delta)
 		_update_ui()
 		return
@@ -1072,10 +1079,13 @@ func _physics_process(delta: float) -> void:
 	if not p_finished and gas_held and p_rpm >= float(specs["redline"]) - 50.0 and _staging_pop_cd <= 0.0:
 		_staging_pop_cd = 0.18
 		player_car.trigger_backfire(0.06)
+		SoundManager.play_backfire()
 
 	player_car.spin_wheels(delta, p_speed, 0.0 if p_finished else p_slip_ratio, 0.0)
 	bot_car.spin_wheels(delta, b_speed, 0.0 if b_finished else b_slip_ratio, 0.0)
 	_set_smoke(not p_finished and p_slip_ratio > 0.14)
+	var b_norm: float = p_boost / maxf(0.1, float(specs["boost_max"]))
+	SoundManager.update_vehicle_audio(p_rpm, float(specs["redline"]), 1.0 if (gas_held and not p_finished) else 0.0, b_norm, nos_firing, 0.0 if p_finished else clampf(p_slip_ratio, 0.0, 1.0))
 	_update_camera(delta)
 	_update_ui()
 
@@ -1086,8 +1096,19 @@ func _update_lights(delta: float) -> void:
 	l1.color = Color(1.0, 0.82, 0.1) if stage_timer >= 0.7 else Color(0.25, 0.22, 0.08)
 	l2.color = Color(1.0, 0.82, 0.1) if stage_timer >= 1.4 else Color(0.25, 0.22, 0.08)
 	l3.color = Color(1.0, 0.82, 0.1) if stage_timer >= 2.1 else Color(0.25, 0.22, 0.08)
+	if stage_timer >= 0.7 and _tree_beep_step == 0:
+		_tree_beep_step = 1
+		SoundManager.play_sfx("light_yellow", 1.0, 0.62)
+	elif stage_timer >= 1.4 and _tree_beep_step == 1:
+		_tree_beep_step = 2
+		SoundManager.play_sfx("light_yellow", 1.0, 0.62)
+	elif stage_timer >= 2.1 and _tree_beep_step == 2:
+		_tree_beep_step = 3
+		SoundManager.play_sfx("light_yellow", 1.0, 0.62)
 	if stage_timer >= 2.8:
 		green_light = true
+		_tree_beep_step = 4
+		SoundManager.play_sfx("light_green", 1.0, 0.72)
 		l_green.color = Color(0.15, 1.0, 0.35)
 		status_lbl.text = "ЗЕЛЕНИЙ! ГАЗ!"
 		feedback_timer = 0.8
@@ -1197,6 +1218,7 @@ func _handle_staging(delta: float) -> void:
 		if hold_launch and p_rpm >= launch_rpm_cap * 0.92 and _staging_pop_cd <= 0.0:
 			_staging_pop_cd = 0.13
 			player_car.trigger_backfire(0.08)
+			SoundManager.play_backfire()
 	else:
 		p_rpm = maxf(950.0, p_rpm - 7200.0 * delta)
 		_step_boost_pressure(delta, p_rpm, redline, 0.0, 0.0)
@@ -1450,6 +1472,9 @@ func _on_shift_up() -> void:
 			feedback_timer = 0.75
 		p_gear += 1
 		player_car.trigger_backfire(0.15)
+		var is_t_bov: bool = (str(specs.get("boost_type", "na")) == "turbo" or str(specs.get("boost_type", "na")) == "twin_turbo") and p_boost > 0.25
+		SoundManager.play_shift(is_t_bov)
+		SoundManager.play_backfire()
 		# Чесне падіння обертів пропорційно передаточним числам: rpm_new = rpm * (next_ratio / cur_ratio)
 		p_rpm = clampf(p_rpm * (next_r / maxf(0.1, cur_r)), 1000.0, redline)
 		p_shift_lock = float(specs["shift_delay"])
@@ -1465,11 +1490,14 @@ func _on_shift_down() -> void:
 		var prev_r: float = gear_ratios[p_gear - 2]
 		p_gear -= 1
 		player_car.trigger_backfire(0.12)
+		SoundManager.play_shift(false)
+		SoundManager.play_backfire()
 		p_rpm = clampf(p_rpm * (prev_r / maxf(0.1, cur_r)), 1000.0, redline)
 		p_shift_lock = float(specs["shift_delay"])
 
 func _finish_player() -> void:
 	p_finished = true
+	SoundManager.play_sfx("finish", 1.0, 0.78)
 	p_finish_time = race_time
 	p_trap_kmh = p_speed * 3.6
 	var prev_best: float = GameManager.get_best_time_for_distance(race_distance_m)

@@ -145,6 +145,12 @@ func _load_car(car_id: String, max_tune: bool) -> void:
 	}
 	car_mesh.build_car(specs)
 	car_mesh.set_night_headlights(GameManager.selected_map_id == "night_highway", true)
+	var eng_p: String = SoundManager.detect_engine_profile(specs)
+	var b_t: String = "turbo" if boost_max > 0.05 else "none"
+	SoundManager.start_vehicle_audio(eng_p, b_t)
+
+func _exit_tree() -> void:
+	SoundManager.stop_vehicle_audio()
 
 func _reset_car() -> void:
 	car_body.position = Vector3(0.0, 0.2, 0.0)
@@ -687,8 +693,11 @@ func _physics_process(delta: float) -> void:
 		if rpm > redline * 0.91 and gear < GEAR_RATIOS.size() and v_fwd > 2.0:
 			gear += 1
 			car_mesh.trigger_backfire(0.12)
+			SoundManager.play_shift(boost > 0.25)
+			SoundManager.play_backfire()
 		elif rpm < redline * 0.42 and gear > 1:
 			gear -= 1
+			SoundManager.play_shift(false)
 
 	var steer_lim: float = 2.4 / (1.0 + spd * 0.032)
 	steer_cur = lerpf(steer_cur, steer_in * steer_lim, clampf(delta * 9.0, 0.0, 1.0))
@@ -742,6 +751,10 @@ func _physics_process(delta: float) -> void:
 	var smoking: bool = on_floor and slip_val > 0.28 and spd > 2.5
 	smoke_l.emitting = smoking
 	smoke_r.emitting = smoking
+	if popup_bg.visible:
+		SoundManager.update_vehicle_audio(950.0, redline, 0.0, 0.0, false, 0.0)
+	else:
+		SoundManager.update_vehicle_audio(rpm, redline, gas, boost / maxf(0.1, boost_max), nos_on, slip_val if on_floor else 0.0)
 
 	_update_cam(delta, new_fwd)
 	_update_hud(spd, v_fwd, gas, brk, hbrk, nos_on, delta)

@@ -80,6 +80,7 @@ func _ready() -> void:
 
 	_build_category_buttons()
 	_refresh_all(true)
+	SoundManager.stop_vehicle_audio()
 
 func _build_styling_tab_button() -> void:
 	var tabs_bar: HBoxContainer = tab_parts.get_parent() as HBoxContainer
@@ -119,9 +120,11 @@ func _build_menu_button() -> void:
 	top_hbox.move_child(cbtn, 1)
 
 func _on_back_to_menu() -> void:
+	SoundManager.play_ui_click()
 	get_tree().change_scene_to_file.call_deferred("res://scenes/main_menu.tscn")
 
 func _on_open_circuit_race() -> void:
+	SoundManager.play_ui_click()
 	GameManager.circuit_return_scene = "res://scenes/garage_3d.tscn"
 	get_tree().change_scene_to_file.call_deferred("res://scenes/circuit_race_3d.tscn")
 
@@ -790,6 +793,7 @@ func _refresh_all(rebuild_3d: bool) -> void:
 
 func _on_buy_part(cat: String, pid: String) -> void:
 	GameManager.buy_or_equip_part(cat, pid)
+	SoundManager.play_ui_buy()
 	if xray_enabled and cat == "turbo":
 		_focus_on_category("turbo")
 	_refresh_all(true)
@@ -871,6 +875,7 @@ func _on_reset_all() -> void:
 
 func _on_select_car(cid: String) -> void:
 	GameManager.buy_or_select_car(cid)
+	SoundManager.play_ui_buy()
 	_reset_camera()
 	_refresh_all(true)
 
