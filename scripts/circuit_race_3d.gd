@@ -234,7 +234,7 @@ func _load_player_specs() -> void:
 	SoundManager.start_vehicle_audio(SoundManager.detect_engine_profile(p_specs), SoundManager.detect_boost_type(p_specs))
 
 func _exit_tree() -> void:
-	SoundManager.stop_vehicle_audio()
+	SoundManager.fade_out_engine(0.25)
 
 func _start_track(tid: String) -> void:
 	GameManager.selected_circuit_track = tid
@@ -1177,6 +1177,7 @@ func _cycle_cam() -> void:
 	cam_btn.text = "КАМЕРА: " + CAM_NAMES[cam_mode]
 
 func _go_back() -> void:
+	SoundManager.fade_out_engine(0.3)
 	var target: String = GameManager.circuit_return_scene
 	if target.is_empty() or not ResourceLoader.exists(target):
 		target = "res://scenes/main_menu.tscn"
@@ -1184,11 +1185,13 @@ func _go_back() -> void:
 
 func _on_retry() -> void:
 	_reset_race_state()
+	SoundManager.start_vehicle_audio(SoundManager.detect_engine_profile(p_specs), SoundManager.detect_boost_type(p_specs))
 
 func _open_track_popup() -> void:
 	popup_bg.visible = true
 	touch_active.clear()
 	mouse_btns.clear()
+	SoundManager.fade_out_engine(0.35)
 	for c: Node in popup_list.get_children():
 		popup_list.remove_child(c)
 		c.queue_free()
@@ -1210,6 +1213,8 @@ func _open_track_popup() -> void:
 
 func _close_popup() -> void:
 	popup_bg.visible = false
+	if not p_finished:
+		SoundManager.start_vehicle_audio(SoundManager.detect_engine_profile(p_specs), SoundManager.detect_boost_type(p_specs))
 
 func _pick_track(tid: String) -> void:
 	popup_bg.visible = false
@@ -1538,6 +1543,7 @@ func _update_progress_and_hud(delta: float) -> void:
 func _finish_player_race() -> void:
 	p_finished = true
 	SoundManager.play_sfx("finish", 1.0, 0.78)
+	SoundManager.fade_out_engine(0.8)
 	p_finish_time = race_time
 	var final_place: int = clampi(finished_count + 1, 1, 4)
 	p_finish_place = final_place

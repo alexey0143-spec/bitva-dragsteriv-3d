@@ -170,7 +170,7 @@ func _ready() -> void:
 	SoundManager.start_vehicle_audio(SoundManager.detect_engine_profile(specs), SoundManager.detect_boost_type(specs))
 
 func _exit_tree() -> void:
-	SoundManager.stop_vehicle_audio()
+	SoundManager.fade_out_engine(0.25)
 
 func _apply_hud_theme() -> void:
 	BeamNG.style_panel(telemetry_bg, BeamNG.BG_PANEL, BeamNG.BORDER_SUBTLE, 5)
@@ -292,6 +292,7 @@ func _on_primary_finish_action() -> void:
 	get_tree().reload_current_scene()
 
 func _on_go_garage() -> void:
+	SoundManager.fade_out_engine(0.3)
 	# Якщо гравець виходить достроково посеред турніру — внесок згорає, виплата $0
 	if GameManager.tournament_fee_paid:
 		GameManager.forfeit_or_lose_tournament()
@@ -1498,6 +1499,7 @@ func _on_shift_down() -> void:
 func _finish_player() -> void:
 	p_finished = true
 	SoundManager.play_sfx("finish", 1.0, 0.78)
+	SoundManager.fade_out_engine(0.8)
 	p_finish_time = race_time
 	p_trap_kmh = p_speed * 3.6
 	var prev_best: float = GameManager.get_best_time_for_distance(race_distance_m)
