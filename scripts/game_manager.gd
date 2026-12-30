@@ -67,6 +67,27 @@ func _ensure_car_config(car_id: String) -> void:
 		cfg["owned_parts"] = []
 	if not (cfg.get("tuning") is Dictionary):
 		cfg["tuning"] = {"final_drive": 3.70, "tire_psi": 28.0}
+	if not (cfg.get("styling") is Dictionary):
+		cfg["styling"] = {}
+	var sty: Dictionary = cfg["styling"] as Dictionary
+	var sty_defaults: Dictionary = {
+		"paint_finish": "metallic",
+		"window_tint": 0.75,
+		"headlight_idx": 0,
+		"caliper_idx": 0,
+		"neon_idx": 0,
+		"rim_style": 0,
+		"ride_height": 0.0,
+		"camber_deg": 0.0,
+		"spoiler_style": 0,
+		"hood_exit": false,
+		"wheelie_bar_vis": false,
+		"parachute_vis": false
+	}
+	for sk: Variant in sty_defaults.keys():
+		var sk_s: String = str(sk)
+		if not sty.has(sk_s):
+			sty[sk_s] = sty_defaults[sk_s]
 
 	var installed: Dictionary = cfg["installed"] as Dictionary
 	var owned: Array = cfg["owned_parts"] as Array
@@ -158,6 +179,23 @@ func set_tuning(final_drive: float, tire_psi: float, boost_ctrl: float = -1.0) -
 
 func reset_tuning_to_default() -> void:
 	set_tuning(3.70, 28.0, 1.0)
+
+func get_current_styling() -> Dictionary:
+	var cfg: Dictionary = get_current_config()
+	return cfg["styling"] as Dictionary
+
+func set_styling_value(key: String, val: Variant, do_save: bool = true) -> void:
+	var sty: Dictionary = get_current_styling()
+	sty[key] = val
+	if do_save:
+		save_game()
+
+func reset_styling_to_default() -> void:
+	var cfg: Dictionary = get_current_config()
+	cfg["paint_idx"] = 0
+	cfg["styling"] = {}
+	_ensure_car_config(current_car_id)
+	save_game()
 
 func compile_specs() -> Dictionary:
 	var car: Dictionary = get_current_car_data()
@@ -279,6 +317,11 @@ func compile_specs() -> Dictionary:
 	var cool_mult: float = float(cool.get("cool_mult", 1.0)) + fuel_cool
 	var heat_resist: float = clampf(float(cool.get("heat_resist", 1.0)) * (1.0 - fuel_cool * 0.35), 0.20, 1.0)
 
+	var sty: Dictionary = cfg["styling"] as Dictionary
+	var has_wbar_eff: bool = bool(ch["wheelie_bar"]) or bool(sty.get("wheelie_bar_vis", false))
+	var has_para_eff: bool = bool(ch["parachute"]) or bool(sty.get("parachute_vis", false))
+	var is_supercharger: bool = (boost_type == "centrifugal" or boost_type == "screw" or boost_type == "roots")
+
 	var warnings: Array[String] = []
 	if turbo_overboost:
 		var weak_part: String = "поршні (%s: %.1f Bar)" % [str(pis["name"]), pis_limit]
@@ -287,15 +330,22 @@ func compile_specs() -> Dictionary:
 		warnings.append("! ПЕРЕДУВ %.1f Bar > ліміту %.1f Bar! Слабка ланка — %s." % [boost_bar, max_safe_boost, weak_part])
 	if crank_hp > 360.0 and total_grip < 1.35:
 		warnings.append("! Слабкий зачіп під %.0f к.с. — постав драг-сліки або знизь тиск PSI." % crank_hp)
-	if crank_hp > 650.0 and not bool(ch["wheelie_bar"]):
-		warnings.append("! >650 к.с. без Віллі-бару — авто сильно підніматиме ніс на старті!")
-	if crank_hp > 1100.0 and not bool(ch["parachute"]):
-		warnings.append("! Рекомендується парашут для безпечного гальмування після 400м.")
+	if crank_hp > 650.0 and not has_wbar_eff:
+		warnings.append("! >650 к.с. без Вілі-бару — авто сильно підніматиме ніс на старті!")
+	if crank_hp > 1100.0 and not has_para_eff:
+		warnings.append("! Рекомендується парашут для безпечного гальмування після фінішу.")
 
 	var gb_ratios_raw: Array = gb.get("ratios", [3.25, 2.08, 1.44, 1.06, 0.84]) as Array
 	var gb_ratios: Array[float] = []
 	for r_v: Variant in gb_ratios_raw:
 		gb_ratios.append(float(r_v))
+
+	var hl_idx: int = clampi(int(sty.get("headlight_idx", 0)), 0, GameData.HEADLIGHT_PRESETS.size() - 1)
+	var cal_idx: int = clampi(int(sty.get("caliper_idx", 0)), 0, GameData.CALIPER_PRESETS.size() - 1)
+	var neon_idx: int = clampi(int(sty.get("neon_idx", 0)), 0, GameData.NEON_PRESETS.size() - 1)
+	var hl_col: Color = (GameData.HEADLIGHT_PRESETS[hl_idx] as Dictionary)["color"] as Color
+	var cal_col: Color = (GameData.CALIPER_PRESETS[cal_idx] as Dictionary)["color"] as Color
+	var neon_col: Color = (GameData.NEON_PRESETS[neon_idx] as Dictionary)["color"] as Color
 
 	return {
 		"car_id": str(car["id"]),
@@ -306,6 +356,20 @@ func compile_specs() -> Dictionary:
 		"tier": int(car["tier"]),
 		"paint_color": paint_col,
 		"paint_idx": paint_idx,
+		"paint_finish": str(sty.get("paint_finish", "metallic")),
+		"window_tint": clampf(float(sty.get("window_tint", 0.75)), 0.0, 0.90),
+		"headlight_idx": hl_idx,
+		"headlight_color": hl_col,
+		"caliper_idx": cal_idx,
+		"caliper_color": cal_col,
+		"neon_idx": neon_idx,
+		"neon_color": neon_col,
+		"rim_style": clampi(int(sty.get("rim_style", 0)), 0, GameData.RIM_STYLES.size() - 1),
+		"ride_height": clampf(float(sty.get("ride_height", 0.0)), -0.055, 0.045),
+		"camber_deg": clampf(float(sty.get("camber_deg", 0.0)), -10.0, 2.0),
+		"spoiler_style": clampi(int(sty.get("spoiler_style", 0)), 0, GameData.SPOILER_STYLES.size() - 1),
+		"hood_charger": is_supercharger,
+		"hood_exit": bool(sty.get("hood_exit", false)),
 		"hp": crank_hp,
 		"wheel_hp": wheel_hp,
 		"base_hp_no_boost": na_hp,
@@ -352,8 +416,10 @@ func compile_specs() -> Dictionary:
 		"drivetrain_eff": drivetrain_eff,
 		"shift_delay": float(gb["shift_delay"]),
 		"use_drag_wheels": bool(tir["use_drag_wheels"]),
-		"wheelie_bar": bool(ch["wheelie_bar"]),
-		"parachute": bool(ch["parachute"]),
+		"wheelie_bar": has_wbar_eff,
+		"parachute": has_para_eff,
+		"wheelie_bar_vis": bool(sty.get("wheelie_bar_vis", false)),
+		"parachute_vis": bool(sty.get("parachute_vis", false)),
 		"final_drive": float(tuning.get("final_drive", 3.70)),
 		"tire_psi": psi,
 		"warnings": warnings,

@@ -33,7 +33,10 @@ var _highlight_cat: String = ""
 var _parachute_canopy: Node3D = null
 var _nos_flames: Array[MeshInstance3D] = []
 var _nos_cores: Array[MeshInstance3D] = []
+var _hood_flames: Array[MeshInstance3D] = []
 var _backfire_particles: GPUParticles3D = null
+var _hood_particles: GPUParticles3D = null
+var _styling_root: Node3D = null
 var _nos_active: bool = false
 var _backfire_timer: float = 0.0
 var _flame_phase: float = 0.0
@@ -60,7 +63,10 @@ func build_car(specs: Dictionary) -> void:
 	_wheel_pivots.clear()
 	_nos_flames.clear()
 	_nos_cores.clear()
+	_hood_flames.clear()
 	_backfire_particles = null
+	_hood_particles = null
+	_styling_root = null
 	_nos_active = false
 	_backfire_timer = 0.0
 	_parachute_canopy = null
@@ -101,12 +107,7 @@ func build_car(specs: Dictionary) -> void:
 	var body_bb: AABB = _build_filler(body_node, model_path)
 	_create_blob_shadow(body_bb)
 	_create_headlight_beams(body_bb, model_path)
-
-	# Фарбуємо кузов, якщо обраний не заводський колір
-	if int(specs.get("paint_idx", 0)) > 0:
-		var pcol: Variant = specs.get("paint_color", Color.RED)
-		if pcol is Color:
-			_apply_custom_paint(pcol as Color)
+	_apply_material_styling(fx_list)
 
 	# --- 1. БАЗОВИЙ ДВИГУН АВТО + ВНУТРІШНІ МОДИФІКАЦІЇ (ПОРШНІ / КЛАПАНИ / БЛОК) ---
 	var eng_scale: float = float(specs.get("eng_scale", 0.85))
@@ -164,11 +165,20 @@ func build_car(specs: Dictionary) -> void:
 			_enhance_node_materials(m_gb)
 			part_nodes["gearbox"] = [m_gb]
 
-	# --- 5. КОЛЕСА / ДРАГ-СЛІКИ (З ЦЕНТРОВАНИМИ ПІВОТАМИ ОБЕРТАННЯ ТА КЕРМУВАННЯ) ---
+	# --- 5. КОЛЕСА / ДРАГ-СЛІКИ / ПРОЦЕДУРНІ ДИСКИ (З КЛІРЕНСОМ І РОЗВАЛОМ) ---
 	var use_drag_wheels: bool = bool(specs.get("use_drag_wheels", false)) or bool(specs.get("drag_wheels", false))
+	var rim_style: int = int(specs.get("rim_style", 0))
+	var ride_h: float = float(specs.get("ride_height", 0.0))
+	var camber_rad: float = deg_to_rad(float(specs.get("camber_deg", 0.0)))
 	var dtrain: String = str(specs.get("drivetrain", "RWD"))
 	var wheel_list: Array[Node3D] = []
-	if use_drag_wheels:
+	if rim_style > 0:
+		if stock_wheels != null:
+			stock_wheels.visible = false
+		if static_brakes != null:
+			static_brakes.visible = false
+		_build_procedural_rim_wheels(rim_style, dtrain, wheel_list)
+	elif use_drag_wheels:
 		if stock_wheels != null:
 			stock_wheels.visible = false
 		if static_brakes != null:
@@ -241,25 +251,14 @@ func build_car(specs: Dictionary) -> void:
 			_setup_stock_wheel_pivots(stock_wheels, model_path, wheel_list, dtrain)
 	part_nodes["tires"] = wheel_list
 
-	# --- 6. ШАСІ (ВІЛЛІ-БАР + ПАРАШУТ) ---
+	_apply_stance_and_camber(ride_h, camber_rad, static_brakes)
+
+	# --- 6. ШАСІ ТА СТИЛІНГОВІ НАВІСНІ ДЕТАЛІ ПО AABB ---
 	var ch_list: Array[Node3D] = []
-	if bool(specs.get("wheelie_bar", false)):
-		var wb_marker: Node3D = _find_mount("Mount_WheelieBar")
-		if wb_marker != null:
-			var wb_inst: Node3D = _mount_part("Mount_WheelieBar", WHEELIE_BAR_PATH, Vector3.ONE * 0.92)
-			if wb_inst != null:
-				_enhance_node_materials(wb_inst)
-				wb_inst.position.y = -wb_marker.position.y + 0.04
-				ch_list.append(wb_inst)
-	if bool(specs.get("parachute", false)):
-		var para_inst: Node3D = _mount_part("Mount_Parachute", PARACHUTE_PATH, Vector3.ONE * 0.92)
-		if para_inst != null:
-			_enhance_node_materials(para_inst)
-			ch_list.append(para_inst)
-			_create_deployable_parachute(para_inst)
+	_build_aabb_styling_attachments(body_bb, model_path, specs, ch_list)
 	part_nodes["chassis"] = ch_list
 
-	_create_nos_flames()
+	_create_nos_flames(body_bb)
 	set_night_headlights(_night_lights_on, _night_spot_on)
 
 	if _xray_active:
@@ -596,6 +595,10 @@ func _step_visual_effects(delta: float) -> void:
 			var c: MeshInstance3D = _nos_cores[j]
 			if is_instance_valid(c):
 				c.scale = Vector3(1.0, len_mul * 0.78, 1.0)
+		for k: int in range(_hood_flames.size()):
+			var hf: MeshInstance3D = _hood_flames[k]
+			if is_instance_valid(hf):
+				hf.scale = Vector3(1.0, len_mul * 0.92, 1.0)
 
 func _instantiate_glb(path: String) -> Node3D:
 	if not ResourceLoader.exists(path):
@@ -641,26 +644,513 @@ func _enhance_node_materials(root: Node) -> void:
 	if not mlist.is_empty():
 		_enhance_materials(mlist)
 
-func _apply_custom_paint(col: Color) -> void:
-	for mi: MeshInstance3D in body_meshes:
+func _configure_paint_finish(mat: StandardMaterial3D, base_col: Color, finish: String) -> void:
+	mat.albedo_color = base_col
+	mat.roughness_texture = null
+	mat.uv1_triplanar = true
+	if finish == "matte":
+		mat.metallic = 0.08
+		mat.roughness = 0.68
+		mat.clearcoat_enabled = false
+		mat.uv1_scale = Vector3(4.0, 4.0, 4.0)
+		mat.albedo_texture = _noise_tex("paint_flake", 0.92, 1.0, 0.25)
+	elif finish == "gloss":
+		mat.metallic = 0.06
+		mat.roughness = 0.10
+		mat.clearcoat_enabled = true
+		mat.clearcoat = 1.0
+		mat.clearcoat_roughness = 0.03
+		mat.albedo_texture = null
+	elif finish == "pearl":
+		mat.albedo_color = base_col.lerp(Color(0.95, 0.92, 1.0), 0.16)
+		mat.metallic = 0.68
+		mat.roughness = 0.14
+		mat.clearcoat_enabled = true
+		mat.clearcoat = 1.0
+		mat.clearcoat_roughness = 0.04
+		mat.uv1_scale = Vector3(5.0, 5.0, 5.0)
+		mat.albedo_texture = _noise_tex("paint_flake", 0.90, 1.0, 0.30)
+	elif finish == "chrome":
+		mat.albedo_color = base_col.lerp(Color(0.92, 0.95, 0.98), 0.55)
+		mat.metallic = 0.98
+		mat.roughness = 0.05
+		mat.clearcoat_enabled = true
+		mat.clearcoat = 1.0
+		mat.clearcoat_roughness = 0.02
+		mat.albedo_texture = null
+	elif finish == "carbon":
+		mat.albedo_color = base_col.lerp(Color(0.14, 0.15, 0.17), 0.72)
+		mat.metallic = 0.26
+		mat.roughness = 0.22
+		mat.clearcoat_enabled = true
+		mat.clearcoat = 0.90
+		mat.clearcoat_roughness = 0.08
+		mat.uv1_scale = Vector3(2.4, 2.4, 2.4)
+		mat.albedo_texture = _carbon_tex()
+	else:
+		mat.metallic = 0.55
+		mat.roughness = 0.16
+		mat.clearcoat_enabled = true
+		mat.clearcoat = 1.0
+		mat.clearcoat_roughness = 0.06
+		mat.uv1_scale = Vector3(3.5, 3.5, 3.5)
+		mat.albedo_texture = _noise_tex("paint_flake", 0.94, 1.0, 0.22)
+
+func _get_body_paint_material() -> StandardMaterial3D:
+	var pcol: Color = Color(0.8, 0.12, 0.12)
+	if _current_specs.get("paint_color") is Color:
+		pcol = _current_specs["paint_color"] as Color
+	var finish: String = str(_current_specs.get("paint_finish", "metallic"))
+	var m: StandardMaterial3D = StandardMaterial3D.new()
+	m.cull_mode = BaseMaterial3D.CULL_DISABLED
+	_configure_paint_finish(m, pcol, finish)
+	return m
+
+func _apply_material_styling(all_meshes: Array[MeshInstance3D]) -> void:
+	var paint_idx: int = int(_current_specs.get("paint_idx", 0))
+	var finish: String = str(_current_specs.get("paint_finish", "metallic"))
+	var has_custom_col: bool = paint_idx > 0 and (_current_specs.get("paint_color") is Color)
+	var pcol: Color = (_current_specs["paint_color"] as Color) if has_custom_col else Color.WHITE
+	var tint_val: float = clampf(float(_current_specs.get("window_tint", 0.75)), 0.0, 0.90)
+	var has_hl_col: bool = _current_specs.get("headlight_color") is Color
+	var hl_col: Color = (_current_specs["headlight_color"] as Color) if has_hl_col else Color(0.86, 0.95, 1.0)
+	var has_cal_col: bool = _current_specs.get("caliper_color") is Color
+	var cal_col: Color = (_current_specs["caliper_color"] as Color) if has_cal_col else Color(0.86, 0.10, 0.08)
+
+	for mi: MeshInstance3D in all_meshes:
 		if mi.mesh == null:
 			continue
+		var is_body_mi: bool = body_meshes.has(mi)
 		for surf_i: int in range(mi.mesh.get_surface_count()):
 			var orig_mat: Material = mi.get_active_material(surf_i)
-			if orig_mat is StandardMaterial3D:
-				var std_mat: StandardMaterial3D = orig_mat as StandardMaterial3D
-				var mname: String = std_mat.resource_name
-				if mname.begins_with("paint_") or surf_i == 0:
-					var new_mat: StandardMaterial3D = std_mat.duplicate() as StandardMaterial3D
-					if new_mat != null:
-						new_mat.albedo_color = col
-						new_mat.metallic = 0.55
-						new_mat.roughness = 0.16
-						new_mat.roughness_texture = null
-						new_mat.clearcoat_enabled = true
-						new_mat.clearcoat = 1.0
-						new_mat.clearcoat_roughness = 0.06
-						mi.set_surface_override_material(surf_i, new_mat)
+			if not (orig_mat is StandardMaterial3D):
+				continue
+			var std_mat: StandardMaterial3D = orig_mat as StandardMaterial3D
+			var mname: String = std_mat.resource_name
+			if is_body_mi and (mname.begins_with("paint_") or surf_i == 0):
+				if has_custom_col or finish != "metallic":
+					var new_p: StandardMaterial3D = std_mat.duplicate() as StandardMaterial3D
+					if new_p != null:
+						var base_c: Color = pcol if has_custom_col else std_mat.albedo_color
+						_configure_paint_finish(new_p, base_c, finish)
+						mi.set_surface_override_material(surf_i, new_p)
+			elif mname == "glass_tint":
+				var new_g: StandardMaterial3D = std_mat.duplicate() as StandardMaterial3D
+				if new_g != null:
+					var alpha_g: float = lerpf(0.20, 0.94, tint_val / 0.90)
+					var lum_g: float = lerpf(0.16, 0.015, tint_val / 0.90)
+					new_g.albedo_color = Color(lum_g, lum_g * 1.15, lum_g * 1.35, alpha_g)
+					new_g.albedo_texture = null
+					new_g.roughness_texture = null
+					new_g.uv1_triplanar = false
+					new_g.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+					new_g.cull_mode = BaseMaterial3D.CULL_BACK
+					mi.set_surface_override_material(surf_i, new_g)
+			elif mname == "headlight" and has_hl_col:
+				var new_h: StandardMaterial3D = std_mat.duplicate() as StandardMaterial3D
+				if new_h != null:
+					new_h.albedo_color = hl_col.lerp(Color.WHITE, 0.35)
+					new_h.emission_enabled = true
+					new_h.emission = hl_col
+					new_h.emission_energy_multiplier = 4.0
+					mi.set_surface_override_material(surf_i, new_h)
+			elif mname.begins_with("caliper") and has_cal_col:
+				var new_c: StandardMaterial3D = std_mat.duplicate() as StandardMaterial3D
+				if new_c != null:
+					new_c.albedo_color = cal_col
+					mi.set_surface_override_material(surf_i, new_c)
+
+func _build_procedural_rim_wheels(style_id: int, dtrain: String, wheel_list: Array[Node3D]) -> void:
+	var tire_mat: StandardMaterial3D = StandardMaterial3D.new()
+	tire_mat.resource_name = "rubber_tire"
+	_style_material(tire_mat)
+
+	var chrome_mat: StandardMaterial3D = StandardMaterial3D.new()
+	chrome_mat.albedo_color = Color(0.90, 0.92, 0.96)
+	chrome_mat.metallic = 0.96
+	chrome_mat.roughness = 0.10
+
+	var spoke_mat: StandardMaterial3D = StandardMaterial3D.new()
+	spoke_mat.metallic = 0.90
+	spoke_mat.roughness = 0.16
+	if style_id == 1:
+		spoke_mat.albedo_color = Color(0.88, 0.90, 0.94)
+	elif style_id == 2:
+		spoke_mat.albedo_color = Color(0.24, 0.26, 0.30)
+	elif style_id == 3:
+		spoke_mat.albedo_color = Color(0.72, 0.52, 0.22)
+	else:
+		spoke_mat.albedo_color = Color(0.10, 0.11, 0.13)
+
+	var disc_mat: StandardMaterial3D = StandardMaterial3D.new()
+	disc_mat.albedo_color = Color(0.62, 0.65, 0.70)
+	disc_mat.metallic = 0.88
+	disc_mat.roughness = 0.24
+
+	var cal_col: Color = Color(0.86, 0.10, 0.08)
+	if _current_specs.get("caliper_color") is Color:
+		cal_col = _current_specs["caliper_color"] as Color
+	var cal_mat: StandardMaterial3D = StandardMaterial3D.new()
+	cal_mat.albedo_color = cal_col
+	cal_mat.metallic = 0.42
+	cal_mat.roughness = 0.20
+
+	var mounts_cfg: Array[Dictionary] = [
+		{"m": "Mount_Wheel_FL", "front": true,  "side": 1.0},
+		{"m": "Mount_Wheel_FR", "front": true,  "side": -1.0},
+		{"m": "Mount_Wheel_RL", "front": false, "side": 1.0},
+		{"m": "Mount_Wheel_RR", "front": false, "side": -1.0}
+	]
+	for mc: Dictionary in mounts_cfg:
+		var m_name: String = str(mc["m"])
+		var is_front: bool = bool(mc["front"])
+		var side_s: float = float(mc["side"])
+		var marker: Node3D = _find_mount(m_name)
+		if marker == null:
+			continue
+		var rad: float = maxf(0.22, marker.position.y)
+		var width: float = (0.17 if is_front else 0.34) if style_id == 4 else (0.24 if is_front else 0.28)
+		var rim_r: float = rad * (0.54 if style_id == 4 else 0.64)
+		var is_drv: bool = (is_front if dtrain == "FWD" else (true if dtrain == "AWD" else not is_front))
+
+		var steer_n: Node3D = Node3D.new()
+		steer_n.name = "ProcSteer_" + m_name
+		steer_n.position = marker.position
+		car_root.add_child(steer_n)
+
+		var spin_n: Node3D = Node3D.new()
+		spin_n.name = "ProcSpin_" + m_name
+		steer_n.add_child(spin_n)
+
+		# Шина (зовнішній протектор + 2 боковини)
+		var tread_mi: MeshInstance3D = MeshInstance3D.new()
+		var tread_cyl: CylinderMesh = CylinderMesh.new()
+		tread_cyl.top_radius = rad
+		tread_cyl.bottom_radius = rad
+		tread_cyl.height = width
+		tread_cyl.radial_segments = 24
+		tread_cyl.rings = 1
+		tread_mi.mesh = tread_cyl
+		tread_mi.material_override = tire_mat
+		tread_mi.rotation_degrees = Vector3(0.0, 0.0, 90.0)
+		spin_n.add_child(tread_mi)
+
+		# Полірована полиця обода
+		var barrel_mi: MeshInstance3D = MeshInstance3D.new()
+		var barrel_cyl: CylinderMesh = CylinderMesh.new()
+		barrel_cyl.top_radius = rim_r
+		barrel_cyl.bottom_radius = rim_r
+		barrel_cyl.height = width * 1.02
+		barrel_cyl.radial_segments = 22
+		barrel_cyl.rings = 1
+		barrel_mi.mesh = barrel_cyl
+		barrel_mi.material_override = chrome_mat
+		barrel_mi.rotation_degrees = Vector3(0.0, 0.0, 90.0)
+		spin_n.add_child(barrel_mi)
+
+		# Внутрішній темний барабан + гальмівний диск
+		var hub_mi: MeshInstance3D = MeshInstance3D.new()
+		var hub_cyl: CylinderMesh = CylinderMesh.new()
+		hub_cyl.top_radius = rim_r * 0.26
+		hub_cyl.bottom_radius = rim_r * 0.26
+		hub_cyl.height = width * 1.05
+		hub_cyl.radial_segments = 12
+		hub_mi.mesh = hub_cyl
+		hub_mi.material_override = spoke_mat
+		hub_mi.rotation_degrees = Vector3(0.0, 0.0, 90.0)
+		spin_n.add_child(hub_mi)
+
+		var disc_mi: MeshInstance3D = MeshInstance3D.new()
+		var disc_cyl: CylinderMesh = CylinderMesh.new()
+		disc_cyl.top_radius = rim_r * 0.74
+		disc_cyl.bottom_radius = rim_r * 0.74
+		disc_cyl.height = 0.024
+		disc_cyl.radial_segments = 18
+		disc_mi.mesh = disc_cyl
+		disc_mi.material_override = disc_mat
+		disc_mi.rotation_degrees = Vector3(0.0, 0.0, 90.0)
+		disc_mi.position = Vector3(side_s * width * 0.10, 0.0, 0.0)
+		spin_n.add_child(disc_mi)
+
+		# Нерухомий супорт на поворотному кулаці
+		var cal_mi: MeshInstance3D = MeshInstance3D.new()
+		var cal_bm: BoxMesh = BoxMesh.new()
+		cal_bm.size = Vector3(0.05, rim_r * 0.36, rim_r * 0.24)
+		cal_mi.mesh = cal_bm
+		cal_mi.material_override = cal_mat
+		cal_mi.position = Vector3(side_s * width * 0.14, rim_r * 0.28, -rim_r * 0.36)
+		steer_n.add_child(cal_mi)
+
+		# Процедурні спиці під обраний стиль
+		var face_x: float = side_s * width * 0.44
+		var n_spokes: int = 8 if style_id == 1 else (5 if (style_id == 2 or style_id == 4) else 6)
+		var sp_thick: float = 0.036 if style_id == 4 else (0.026 if style_id == 3 else 0.020)
+		for si: int in range(n_spokes):
+			var ang: float = (TAU * float(si)) / float(n_spokes)
+			var sp_mi: MeshInstance3D = MeshInstance3D.new()
+			var sp_bm: BoxMesh = BoxMesh.new()
+			sp_bm.size = Vector3(0.022, rim_r * 0.78, sp_thick)
+			sp_mi.mesh = sp_bm
+			sp_mi.material_override = chrome_mat if style_id == 1 else spoke_mat
+			sp_mi.position = Vector3(face_x, cos(ang) * rim_r * 0.48, sin(ang) * rim_r * 0.48)
+			sp_mi.rotation.x = -ang
+			spin_n.add_child(sp_mi)
+
+		if style_id == 1:
+			# Класичний хромований центральний ковпак
+			var cap_mi: MeshInstance3D = MeshInstance3D.new()
+			var cap_cyl: CylinderMesh = CylinderMesh.new()
+			cap_cyl.top_radius = rim_r * 0.40
+			cap_cyl.bottom_radius = rim_r * 0.44
+			cap_cyl.height = 0.032
+			cap_cyl.radial_segments = 16
+			cap_mi.mesh = cap_cyl
+			cap_mi.material_override = chrome_mat
+			cap_mi.rotation_degrees = Vector3(0.0, 0.0, 90.0)
+			cap_mi.position = Vector3(side_s * width * 0.49, 0.0, 0.0)
+			spin_n.add_child(cap_mi)
+
+		wheel_list.append(steer_n)
+		_wheel_pivots.append({
+			"steer": steer_n,
+			"spin": spin_n,
+			"radius": rad,
+			"is_front": is_front,
+			"is_driven": is_drv
+		})
+
+func _apply_stance_and_camber(ride_h: float, camber_rad: float, static_brakes: Node3D) -> void:
+	if absf(ride_h) > 0.0005 and car_root != null:
+		car_root.position.y = ride_h
+	for item: Dictionary in _wheel_pivots:
+		var st_n: Node3D = item["steer"] as Node3D
+		if st_n == null or not is_instance_valid(st_n):
+			continue
+		# Колеса залишаються притиснутими до асфальту Y=0 при заниженні кузова койловерами!
+		st_n.position.y -= ride_h
+		var side_sign: float = 1.0 if st_n.position.x >= 0.0 else -1.0
+		st_n.rotation.z = -side_sign * camber_rad
+	if static_brakes != null and static_brakes.visible:
+		static_brakes.position.y -= ride_h
+
+func _add_prim_box(parent: Node3D, pos: Vector3, sz: Vector3, mat: Material, rot_deg: Vector3 = Vector3.ZERO) -> MeshInstance3D:
+	var mi: MeshInstance3D = MeshInstance3D.new()
+	var bm: BoxMesh = BoxMesh.new()
+	bm.size = sz
+	mi.mesh = bm
+	mi.material_override = mat
+	mi.position = pos
+	mi.rotation_degrees = rot_deg
+	parent.add_child(mi)
+	return mi
+
+func _add_prim_cyl(parent: Node3D, pos: Vector3, r_top: float, r_bot: float, h: float, mat: Material, rot_deg: Vector3 = Vector3.ZERO, segs: int = 12) -> MeshInstance3D:
+	var mi: MeshInstance3D = MeshInstance3D.new()
+	var cm: CylinderMesh = CylinderMesh.new()
+	cm.top_radius = r_top
+	cm.bottom_radius = r_bot
+	cm.height = h
+	cm.radial_segments = segs
+	cm.rings = 1
+	mi.mesh = cm
+	mi.material_override = mat
+	mi.position = pos
+	mi.rotation_degrees = rot_deg
+	parent.add_child(mi)
+	return mi
+
+func _build_aabb_styling_attachments(bb: AABB, model_path: String, specs: Dictionary, ch_list: Array[Node3D]) -> void:
+	_styling_root = Node3D.new()
+	_styling_root.name = "ProceduralStyling"
+	car_root.add_child(_styling_root)
+
+	var is_tf: bool = model_path.contains("top_fuel")
+	var min_z: float = bb.position.z
+	var max_z: float = bb.position.z + bb.size.z
+	var cz: float = bb.position.z + bb.size.z * 0.5
+	var w: float = bb.size.x
+	var paint_m: StandardMaterial3D = _get_body_paint_material()
+
+	var carb_m: StandardMaterial3D = StandardMaterial3D.new()
+	carb_m.resource_name = "carbon"
+	carb_m.albedo_color = Color(0.10, 0.11, 0.12)
+	_style_material(carb_m)
+
+	var chr_m: StandardMaterial3D = StandardMaterial3D.new()
+	chr_m.albedo_color = Color(0.90, 0.93, 0.97)
+	chr_m.metallic = 0.96
+	chr_m.roughness = 0.09
+
+	var dark_m: StandardMaterial3D = StandardMaterial3D.new()
+	dark_m.albedo_color = Color(0.08, 0.09, 0.11)
+	dark_m.metallic = 0.35
+	dark_m.roughness = 0.48
+
+	var red_m: StandardMaterial3D = StandardMaterial3D.new()
+	red_m.albedo_color = Color(0.86, 0.10, 0.08)
+	red_m.metallic = 0.35
+	red_m.roughness = 0.28
+
+	# 1. Неон під днищем (яскрава емісійна площина + OmniLight3D без тіней)
+	var neon_idx: int = int(specs.get("neon_idx", 0))
+	if neon_idx > 0 and (specs.get("neon_color") is Color):
+		var ncol: Color = specs["neon_color"] as Color
+		var nmat: StandardMaterial3D = StandardMaterial3D.new()
+		nmat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+		nmat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+		nmat.blend_mode = BaseMaterial3D.BLEND_MODE_ADD
+		nmat.cull_mode = BaseMaterial3D.CULL_DISABLED
+		nmat.depth_draw_mode = BaseMaterial3D.DEPTH_DRAW_DISABLED
+		nmat.albedo_texture = _blob_shadow_tex()
+		nmat.albedo_color = Color(ncol.r, ncol.g, ncol.b, 0.72)
+		nmat.emission_enabled = true
+		nmat.emission = ncol
+		nmat.emission_energy_multiplier = 3.2
+
+		var npm: PlaneMesh = PlaneMesh.new()
+		npm.size = Vector2(w * 1.18, bb.size.z * 0.86)
+		var nmi: MeshInstance3D = MeshInstance3D.new()
+		nmi.mesh = npm
+		nmi.material_override = nmat
+		nmi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		var ride_off: float = float(specs.get("ride_height", 0.0))
+		nmi.position = Vector3(0.0, 0.014 - ride_off, cz)
+		_styling_root.add_child(nmi)
+
+		var nlight: OmniLight3D = OmniLight3D.new()
+		nlight.shadow_enabled = false
+		nlight.light_color = ncol
+		nlight.light_energy = 1.65
+		nlight.omni_range = maxf(2.6, w * 1.75)
+		nlight.position = Vector3(0.0, 0.22, cz)
+		_styling_root.add_child(nlight)
+
+	# Оцінка висоти капота та багажника по AABB кузова (працює рівно на всіх 20 авто)
+	var eng_m: Node3D = _find_mount("Mount_Engine")
+	var hood_y: float = bb.position.y + bb.size.y * 0.62
+	var hood_z: float = cz + bb.size.z * 0.27
+	if eng_m != null:
+		hood_z = eng_m.position.z
+		hood_y = clampf(eng_m.position.y + 0.30, bb.position.y + bb.size.y * 0.54, bb.position.y + bb.size.y * 0.74)
+	var deck_y: float = bb.position.y + bb.size.y * 0.64
+	var deck_z: float = min_z + 0.20
+
+	# 2. Спойлер по AABB (0=Сток, 1=Немає, 2=Дактейл, 3=GT-крило, 4=Драг-крило)
+	var sp_style: int = int(specs.get("spoiler_style", 0))
+	if not is_tf and sp_style >= 2:
+		var sp_node: Node3D = Node3D.new()
+		sp_node.name = "ProceduralSpoiler"
+		_styling_root.add_child(sp_node)
+		if sp_style == 2:
+			_add_prim_box(sp_node, Vector3(0.0, deck_y + 0.055, min_z + 0.09), Vector3(w * 0.84, 0.09, 0.17), paint_m, Vector3(-24.0, 0.0, 0.0))
+		elif sp_style == 3:
+			for sx: float in [-1.0, 1.0]:
+				_add_prim_box(sp_node, Vector3(sx * w * 0.28, deck_y + 0.16, deck_z), Vector3(0.028, 0.28, 0.19), dark_m, Vector3(-8.0, 0.0, 0.0))
+				_add_prim_box(sp_node, Vector3(sx * w * 0.48, deck_y + 0.30, deck_z - 0.03), Vector3(0.022, 0.15, 0.30), paint_m)
+			_add_prim_box(sp_node, Vector3(0.0, deck_y + 0.30, deck_z - 0.03), Vector3(w * 0.96, 0.038, 0.27), carb_m, Vector3(-11.0, 0.0, 0.0))
+		elif sp_style == 4:
+			_add_prim_box(sp_node, Vector3(0.0, deck_y + 0.045, min_z - 0.16), Vector3(w * 0.86, 0.028, 0.56), carb_m, Vector3(-6.0, 0.0, 0.0))
+			for sx: float in [-1.0, 1.0]:
+				_add_prim_box(sp_node, Vector3(sx * w * 0.43, deck_y + 0.10, min_z - 0.15), Vector3(0.020, 0.16, 0.58), paint_m)
+				_add_prim_cyl(sp_node, Vector3(sx * w * 0.30, deck_y - 0.03, min_z - 0.12), 0.012, 0.012, 0.34, chr_m, Vector3(52.0, 0.0, 0.0), 8)
+
+	# 3. Чарджер з капота (автоматично з'являється, якщо встановлений Компресор)
+	if not is_tf and bool(specs.get("hood_charger", false)):
+		var blw: Node3D = Node3D.new()
+		blw.name = "HoodSupercharger"
+		_styling_root.add_child(blw)
+		_add_prim_box(blw, Vector3(0.0, hood_y + 0.04, hood_z), Vector3(0.36, 0.11, 0.52), chr_m)
+		for rx: float in [-0.11, 0.11]:
+			_add_prim_cyl(blw, Vector3(rx, hood_y + 0.08, hood_z), 0.075, 0.075, 0.50, chr_m, Vector3(90.0, 0.0, 0.0), 14)
+		# Повітрозабірник Bugcatcher з 3 червоними дросельними заслінками
+		_add_prim_box(blw, Vector3(0.0, hood_y + 0.17, hood_z + 0.03), Vector3(0.34, 0.11, 0.34), chr_m)
+		_add_prim_box(blw, Vector3(0.0, hood_y + 0.17, hood_z + 0.201), Vector3(0.30, 0.08, 0.015), dark_m)
+		for bx: float in [-0.095, 0.0, 0.095]:
+			_add_prim_cyl(blw, Vector3(bx, hood_y + 0.17, hood_z + 0.208), 0.036, 0.036, 0.016, red_m, Vector3(90.0, 0.0, 0.0), 12)
+		# Ремінний шків спереду
+		_add_prim_cyl(blw, Vector3(0.0, hood_y + 0.06, hood_z + 0.29), 0.065, 0.065, 0.04, dark_m, Vector3(90.0, 0.0, 0.0), 14)
+
+	# 4. Вихлоп у капот (Hood Exit) + труби та полум'я/іскри при перемиканнях і 2-Step
+	if not is_tf and bool(specs.get("hood_exit", false)):
+		var hex_n: Node3D = Node3D.new()
+		hex_n.name = "HoodExitExhaust"
+		_styling_root.add_child(hex_n)
+		var hz_pipe: float = hood_z + (0.28 if hood_z >= 0.0 else -0.18)
+		var bf_mat: StandardMaterial3D = _get_flame_mat("bf_outer", Color(1.0, 0.44, 0.08, 0.90), 4.8)
+		for sx: float in [-1.0, 1.0]:
+			var px: float = sx * w * 0.20
+			_add_prim_cyl(hex_n, Vector3(px, hood_y + 0.015, hz_pipe), 0.058, 0.062, 0.02, dark_m, Vector3.ZERO, 12)
+			_add_prim_cyl(hex_n, Vector3(px, hood_y + 0.055, hz_pipe), 0.042, 0.040, 0.13, chr_m, Vector3(-16.0, 0.0, -sx * 8.0), 12)
+			var hcone: MeshInstance3D = _add_prim_cyl(hex_n, Vector3(px, hood_y + 0.26, hz_pipe - 0.05), 0.008, 0.058, 0.42, bf_mat, Vector3(-16.0, 0.0, -sx * 8.0), 10)
+			hcone.visible = false
+			_hood_flames.append(hcone)
+
+		_hood_particles = GPUParticles3D.new()
+		_hood_particles.amount = GameManager.get_particle_amount(8)
+		_hood_particles.lifetime = 0.22
+		_hood_particles.one_shot = true
+		_hood_particles.explosiveness = 0.92
+		_hood_particles.emitting = false
+		_hood_particles.position = Vector3(0.0, hood_y + 0.12, hz_pipe)
+		var hpmat: ParticleProcessMaterial = ParticleProcessMaterial.new()
+		hpmat.emission_shape = ParticleProcessMaterial.EMISSION_SHAPE_BOX
+		hpmat.emission_box_extents = Vector3(w * 0.22, 0.02, 0.03)
+		hpmat.direction = Vector3(0.0, 1.0, -0.35)
+		hpmat.spread = 24.0
+		hpmat.initial_velocity_min = 5.0
+		hpmat.initial_velocity_max = 11.0
+		hpmat.gravity = Vector3(0.0, -5.0, 0.0)
+		hpmat.scale_min = 0.5
+		hpmat.scale_max = 1.1
+		_hood_particles.process_material = hpmat
+		var hqm: QuadMesh = QuadMesh.new()
+		hqm.size = Vector2(0.065, 0.065)
+		var hsmat: StandardMaterial3D = _get_flame_mat("spark_quad", Color(1.0, 0.58, 0.14, 0.92), 4.5)
+		hsmat.billboard_mode = BaseMaterial3D.BILLBOARD_PARTICLES
+		hqm.material = hsmat
+		_hood_particles.draw_pass_1 = hqm
+		add_child(_hood_particles)
+
+	# 5. Процедурний Вілі-бар по AABB (трубчаста рамка з роликами ззаду)
+	if bool(specs.get("wheelie_bar", false)):
+		var wb_root: Node3D = Node3D.new()
+		wb_root.name = "ProceduralWheelieBar"
+		_styling_root.add_child(wb_root)
+		var ride_off_w: float = float(specs.get("ride_height", 0.0))
+		var y_ground: float = 0.055 - ride_off_w
+		var y_axle: float = maxf(y_ground + 0.14, bb.position.y + 0.12)
+		var z_start: float = min_z + 0.14
+		var bar_len: float = 1.05
+		var z_end: float = min_z - bar_len
+		var z_mid: float = (z_start + z_end) * 0.5
+		for sx: float in [-1.0, 1.0]:
+			var rx_b: float = sx * 0.24
+			# Нижня та верхня хромовані тяги ферми
+			_add_prim_cyl(wb_root, Vector3(rx_b, (y_axle + y_ground) * 0.5 - 0.04, z_mid), 0.014, 0.014, bar_len + 0.16, chr_m, Vector3(84.0, 0.0, 0.0), 8)
+			_add_prim_cyl(wb_root, Vector3(rx_b, (y_axle + y_ground) * 0.5 + 0.05, z_mid), 0.013, 0.013, bar_len + 0.18, chr_m, Vector3(77.0, 0.0, 0.0), 8)
+			# Опорне коліщатко
+			_add_prim_cyl(wb_root, Vector3(rx_b, y_ground, z_end), 0.055, 0.055, 0.036, dark_m, Vector3(0.0, 0.0, 90.0), 14)
+			_add_prim_cyl(wb_root, Vector3(rx_b, y_ground, z_end), 0.028, 0.028, 0.042, red_m, Vector3(0.0, 0.0, 90.0), 10)
+		# Поперечна розпірка
+		_add_prim_cyl(wb_root, Vector3(0.0, y_ground + 0.04, z_end + 0.18), 0.013, 0.013, 0.48, chr_m, Vector3(0.0, 0.0, 90.0), 8)
+		ch_list.append(wb_root)
+
+	# 6. Процедурний Гальмівний парашут по AABB (сумка на кормі + купол, що розкривається на 260+ км/год)
+	if bool(specs.get("parachute", false)):
+		var pr_root: Node3D = Node3D.new()
+		pr_root.name = "ProceduralParachute"
+		var py: float = bb.position.y + bb.size.y * 0.46
+		if is_tf:
+			py = 0.62
+		pr_root.position = Vector3(0.0, py, min_z - 0.10)
+		_styling_root.add_child(pr_root)
+		# Кронштейн + пак-сумка парашута з червоними стропами
+		_add_prim_cyl(pr_root, Vector3(0.0, -0.04, 0.08), 0.016, 0.016, 0.18, chr_m, Vector3(75.0, 0.0, 0.0), 8)
+		_add_prim_box(pr_root, Vector3(0.0, 0.02, -0.02), Vector3(0.28, 0.24, 0.20), carb_m, Vector3(-10.0, 0.0, 0.0))
+		_add_prim_box(pr_root, Vector3(0.0, 0.02, -0.122), Vector3(0.26, 0.045, 0.015), red_m)
+		_add_prim_box(pr_root, Vector3(0.0, 0.02, -0.122), Vector3(0.045, 0.22, 0.015), red_m)
+		_create_deployable_parachute(pr_root)
+		ch_list.append(pr_root)
 
 func _update_internal_part_visibility(xray_on: bool, highlight_category: String) -> void:
 	var inspecting_internals: bool = xray_on and ENGINE_INTERNAL_CATS.has(highlight_category)
@@ -688,6 +1178,8 @@ func set_xray_mode(enabled: bool, highlight_category: String = "") -> void:
 	_update_internal_part_visibility(enabled, highlight_category)
 	if _filler_root != null and is_instance_valid(_filler_root):
 		_filler_root.visible = not enabled
+	if _styling_root != null and is_instance_valid(_styling_root):
+		_styling_root.visible = (not enabled) or highlight_category == "chassis"
 
 	for cat_key: Variant in part_nodes.keys():
 		var cat: String = str(cat_key)
@@ -742,9 +1234,9 @@ static func _get_flame_mat(key: String, col: Color, energy: float) -> StandardMa
 	_mat_cache[key] = mat
 	return mat
 
-func _create_nos_flames() -> void:
+func _create_nos_flames(bb: AABB) -> void:
 	var m_wb: Node3D = _find_mount("Mount_WheelieBar")
-	var base_z: float = m_wb.position.z - 0.15 if m_wb != null else -2.2
+	var base_z: float = bb.position.z - 0.12 if bb.size.length() > 0.2 else (m_wb.position.z - 0.15 if m_wb != null else -2.2)
 	var nos_outer: StandardMaterial3D = _get_flame_mat("nos_outer", Color(0.18, 0.68, 1.0, 0.85), 4.2)
 	var core_mat: StandardMaterial3D = _get_flame_mat("flame_core", Color(0.88, 0.96, 1.0, 0.95), 5.0)
 	var x_offsets: Array[float] = [-0.42, 0.42]
@@ -810,15 +1302,22 @@ func _create_nos_flames() -> void:
 
 func _refresh_flame_visibility() -> void:
 	var show_any: bool = _nos_active or _backfire_timer > 0.0
+	var has_hood_ex: bool = not _hood_flames.is_empty()
+	var show_rear: bool = show_any and (not has_hood_ex or _nos_active)
 	var outer_mat: StandardMaterial3D = _get_flame_mat("nos_outer", Color(0.18, 0.68, 1.0, 0.85), 4.2) if _nos_active else _get_flame_mat("bf_outer", Color(1.0, 0.44, 0.08, 0.90), 4.8)
 	for f: MeshInstance3D in _nos_flames:
 		if is_instance_valid(f):
-			f.visible = show_any
-			if show_any:
+			f.visible = show_rear
+			if show_rear:
 				f.material_override = outer_mat
 	for c: MeshInstance3D in _nos_cores:
 		if is_instance_valid(c):
-			c.visible = show_any
+			c.visible = show_rear
+	for hf: MeshInstance3D in _hood_flames:
+		if is_instance_valid(hf):
+			hf.visible = show_any
+			if show_any:
+				hf.material_override = outer_mat
 
 func set_nos_flames(active: bool) -> void:
 	if _nos_active == active:
@@ -829,7 +1328,9 @@ func set_nos_flames(active: bool) -> void:
 func trigger_backfire(duration: float = 0.14) -> void:
 	_backfire_timer = maxf(_backfire_timer, duration)
 	_refresh_flame_visibility()
-	if _backfire_particles != null and is_instance_valid(_backfire_particles):
+	if not _hood_flames.is_empty() and _hood_particles != null and is_instance_valid(_hood_particles):
+		_hood_particles.restart()
+	elif _backfire_particles != null and is_instance_valid(_backfire_particles):
 		_backfire_particles.restart()
 
 # ---------- Контактна тінь під днищем та нічні конуси фар ----------
@@ -860,7 +1361,7 @@ static func _beam_cone_tex() -> Texture2D:
 		var v: float = float(y) / 63.0
 		var fade_len: float = pow(clampf(1.0 - v, 0.0, 1.0), 1.8) * smoothstep(0.0, 0.10, v)
 		for x: int in range(16):
-			img.set_pixel(x, y, Color(0.78, 0.92, 1.0, fade_len * 0.22))
+			img.set_pixel(x, y, Color(1.0, 1.0, 1.0, fade_len * 0.22))
 	var tex: ImageTexture = ImageTexture.create_from_image(img)
 	_tex_cache["beam_cone"] = tex
 	return tex
@@ -898,21 +1399,21 @@ func _create_headlight_beams(bb: AABB, model_path: String) -> void:
 	_headlight_root.visible = false
 	car_root.add_child(_headlight_root)
 
-	var bmat: StandardMaterial3D = null
-	if _mat_cache.has("headlight_cone_mat"):
-		bmat = _mat_cache["headlight_cone_mat"] as StandardMaterial3D
-	else:
-		bmat = StandardMaterial3D.new()
-		bmat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
-		bmat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
-		bmat.blend_mode = BaseMaterial3D.BLEND_MODE_ADD
-		bmat.cull_mode = BaseMaterial3D.CULL_DISABLED
-		bmat.depth_draw_mode = BaseMaterial3D.DEPTH_DRAW_DISABLED
-		bmat.albedo_texture = _beam_cone_tex()
-		bmat.emission_enabled = true
-		bmat.emission = Color(0.70, 0.88, 1.0)
-		bmat.emission_energy_multiplier = 1.6
-		_mat_cache["headlight_cone_mat"] = bmat
+	var hl_col: Color = Color(0.84, 0.94, 1.0)
+	if _current_specs.get("headlight_color") is Color:
+		hl_col = _current_specs["headlight_color"] as Color
+
+	var bmat: StandardMaterial3D = StandardMaterial3D.new()
+	bmat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	bmat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	bmat.blend_mode = BaseMaterial3D.BLEND_MODE_ADD
+	bmat.cull_mode = BaseMaterial3D.CULL_DISABLED
+	bmat.depth_draw_mode = BaseMaterial3D.DEPTH_DRAW_DISABLED
+	bmat.albedo_texture = _beam_cone_tex()
+	bmat.albedo_color = hl_col
+	bmat.emission_enabled = true
+	bmat.emission = hl_col
+	bmat.emission_energy_multiplier = 1.6
 
 	var front_z: float = bb.position.z + bb.size.z
 	var half_x: float = 0.16 if model_path.contains("top_fuel") else (bb.size.x * 0.31)
@@ -938,7 +1439,7 @@ func _create_headlight_beams(bb: AABB, model_path: String) -> void:
 
 	_headlight_spot = SpotLight3D.new()
 	_headlight_spot.shadow_enabled = false
-	_headlight_spot.light_color = Color(0.84, 0.94, 1.0)
+	_headlight_spot.light_color = hl_col
 	_headlight_spot.light_energy = 2.1
 	_headlight_spot.spot_range = 28.0
 	_headlight_spot.spot_angle = 32.0
