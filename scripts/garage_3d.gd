@@ -55,7 +55,7 @@ var map_buttons: Array[Button] = []
 var specs_widget: BeamNG.GarageSpecsWidget = null
 
 func _ready() -> void:
-	sub_bar.columns = 5
+	sub_bar.columns = 4
 	UIHelpers.setup_mobile_scroll(right_scroll)
 	_build_3d_showroom_props()
 	_build_menu_button()
@@ -509,11 +509,14 @@ func _build_category_buttons() -> void:
 		sub_bar.remove_child(c)
 		c.queue_free()
 	var short_names: Dictionary = {
-		"engine": "Двигун",
+		"engine": "Свап",
 		"block": "Блок",
 		"pistons": "Поршні",
+		"cams": "Ковка/Вали",
 		"valves": "Клапани",
 		"turbo": "Наддув",
+		"cooling": "Охолодж.",
+		"fuel": "Паливо",
 		"nos": "NOS",
 		"gearbox": "КПП",
 		"tires": "Гума",
@@ -798,14 +801,14 @@ func _matches_boost_filter(p: Dictionary) -> bool:
 	if active_boost_filter == "all":
 		return true
 	var btype: String = str(p.get("type", "na"))
-	if btype == "na":
-		return true
+	if active_boost_filter == "itb":
+		return btype == "na" or btype == "itb"
 	if active_boost_filter == "turbo":
 		return btype == "turbo"
-	if active_boost_filter == "centrifugal":
-		return btype == "centrifugal"
-	if active_boost_filter == "positive":
-		return btype == "screw" or btype == "roots"
+	if active_boost_filter == "twin_turbo":
+		return btype == "twin_turbo"
+	if active_boost_filter == "supercharger":
+		return btype == "centrifugal" or btype == "screw" or btype == "roots"
 	return true
 
 func _make_card_button(title: String, subtitle: String, badge_text: String, state_kind: String, disabled_flag: bool) -> Button:
@@ -843,9 +846,10 @@ func _rebuild_right_list(specs: Dictionary) -> void:
 			fbar.add_theme_constant_override("separation", 5)
 			var filters: Array[Dictionary] = [
 				{"id": "all", "label": "Усі"},
-				{"id": "turbo", "label": "Турбо / Бі-Турбо"},
-				{"id": "centrifugal", "label": "Відцентровий"},
-				{"id": "positive", "label": "Roots / Гвинт"}
+				{"id": "itb", "label": "Атмо ITB"},
+				{"id": "turbo", "label": "Single"},
+				{"id": "twin_turbo", "label": "Twin"},
+				{"id": "supercharger", "label": "Компресор"}
 			]
 			for f_info: Dictionary in filters:
 				var fid: String = str(f_info["id"])
