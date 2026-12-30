@@ -1152,21 +1152,23 @@ func _compute_engine_torque_nm(rpm: float, redline: float, active_nos_hp: float,
 
 func _handle_staging(delta: float) -> void:
 	var redline: float = float(specs["redline"])
-	# 2-Step Launch Control під час утримання зчеплення + газу на старті
-	var launch_rpm_cap: float = redline * 0.80
+	var has_two_step: bool = bool(specs.get("two_step", false))
+	var has_transbrake: bool = bool(specs.get("transbrake", false))
+	var launch_rpm_cap: float = redline * (0.68 if has_transbrake else 0.62)
 	if gas_held:
-		var cap: float = launch_rpm_cap if clutch_held else (redline - 60.0)
-		p_rpm = minf(cap, p_rpm + 9800.0 * delta)
-		var staging_load: float = 0.78 if clutch_held else 0.22
+		var hold_launch: bool = has_transbrake or (has_two_step and clutch_held)
+		var cap: float = launch_rpm_cap if hold_launch else (redline - 60.0)
+		p_rpm = minf(cap, p_rpm + 10500.0 * delta)
+		var staging_load: float = 0.92 if hold_launch else (0.55 if clutch_held else 0.22)
 		_step_boost_pressure(delta, p_rpm, redline, 1.0, staging_load)
-		if clutch_held and p_rpm >= launch_rpm_cap * 0.94 and _staging_pop_cd <= 0.0:
-			_staging_pop_cd = 0.22
-			player_car.trigger_backfire(0.07)
+		if hold_launch and p_rpm >= launch_rpm_cap * 0.92 and _staging_pop_cd <= 0.0:
+			_staging_pop_cd = 0.13
+			player_car.trigger_backfire(0.08)
 	else:
 		p_rpm = maxf(950.0, p_rpm - 7200.0 * delta)
 		_step_boost_pressure(delta, p_rpm, redline, 0.0, 0.0)
-	p_clutch_engage = 0.0 if clutch_held else 1.0
-	_set_smoke(gas_held and not clutch_held and p_rpm > 2600.0)
+	p_clutch_engage = 1.0 if (has_transbrake and gas_held) else (0.0 if clutch_held else 1.0)
+	_set_smoke(gas_held and not clutch_held and not has_transbrake and p_rpm > 2600.0)
 
 func _substep_player(dt: float) -> void:
 	var redline: float = float(specs["redline"])
@@ -1174,7 +1176,7 @@ func _substep_player(dt: float) -> void:
 	var wheel_r: float = maxf(0.24, float(specs.get("wheel_radius", 0.33)))
 	var cd_area: float = float(specs["drag_cd"]) * float(specs.get("frontal_area", 2.05))
 	var aero_force: float = 0.5 * AIR_DENSITY * cd_area * p_speed * p_speed
-	var rolling_force: float = mass * GRAVITY * 0.015
+	var rolling_force: float = mass * GRAVITY * 0.015 * float(specs.get("tire_roll_mult", 1.0))
 
 	if p_finished:
 		var has_chute: bool = bool(specs["parachute"])
@@ -1197,11 +1199,12 @@ func _substep_player(dt: float) -> void:
 	if p_shift_lock > 0.0:
 		p_shift_lock = maxf(0.0, p_shift_lock - dt)
 
-	# Плавне але швидке замикання зчеплення після відпускання педалі (передає ударний імпульс на старті)
+	# Плавне але швидке замикання зчеплення після відпускання педалі (Трансбрейк миттєво замикає старт)
+	var has_tb: bool = bool(specs.get("transbrake", false))
 	if clutch_held:
 		p_clutch_engage = 0.0
 	else:
-		p_clutch_engage = minf(1.0, p_clutch_engage + dt * 7.5)
+		p_clutch_engage = minf(1.0, p_clutch_engage + dt * (24.0 if has_tb else 7.5))
 
 	var cur_gear_ratio: float = gear_ratios[p_gear - 1]
 	var final_drive: float = float(specs["final_drive"])
@@ -1212,10 +1215,9 @@ func _substep_player(dt: float) -> void:
 	var wheel_sync_rpm: float = (p_speed / (TAU * wheel_r)) * 60.0 * total_ratio
 
 	var throttle: float = 1.0 if (gas_held and p_shift_lock <= 0.0) else 0.0
-	# Під час дуже швидкого перемикання Powerglide буст майже не падає
-	var boost_throttle: float = throttle
-	if p_shift_lock > 0.0 and gas_held and float(specs["shift_delay"]) <= 0.04:
-		boost_throttle = 0.75
+	# Кулачкова КПП (Dogbox) та Powerglide тримають буст при перемиканні (no-lift shift)
+	var no_lift: bool = bool(specs.get("no_lift_shift", false))
+	var boost_throttle: float = 1.0 if (gas_held and (p_shift_lock <= 0.0 or no_lift)) else 0.0
 
 	var active_nos_hp: float = 0.0
 	if nos_held and throttle > 0.5 and p_nos_left > 0.0 and p_clutch_engage > 0.4:
