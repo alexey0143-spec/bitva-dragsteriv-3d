@@ -166,7 +166,7 @@ func set_paint_index(idx: int) -> void:
 	cfg["paint_idx"] = clampi(idx, 0, GameData.PAINT_PRESETS.size() - 1)
 	save_game()
 
-func set_tuning(final_drive: float, tire_psi: float, boost_ctrl: float = -1.0) -> void:
+func set_tuning(final_drive: float, tire_psi: float, boost_ctrl: float = -1.0, wing_angle: float = -1.0) -> void:
 	var cfg: Dictionary = get_current_config()
 	var tuning: Dictionary = cfg["tuning"] as Dictionary
 	tuning["final_drive"] = clampf(final_drive, 2.5, 5.2)
@@ -175,10 +175,14 @@ func set_tuning(final_drive: float, tire_psi: float, boost_ctrl: float = -1.0) -
 		tuning["boost_ctrl"] = clampf(boost_ctrl, 0.60, 1.35)
 	elif not tuning.has("boost_ctrl"):
 		tuning["boost_ctrl"] = 1.0
+	if wing_angle >= 0.0:
+		tuning["wing_angle"] = clampf(wing_angle, 0.0, 1.0)
+	elif not tuning.has("wing_angle"):
+		tuning["wing_angle"] = 0.40
 	save_game()
 
 func reset_tuning_to_default() -> void:
-	set_tuning(3.70, 28.0, 1.0)
+	set_tuning(3.70, 28.0, 1.0, 0.40)
 
 func get_current_styling() -> Dictionary:
 	var cfg: Dictionary = get_current_config()
@@ -347,6 +351,13 @@ func compile_specs() -> Dictionary:
 	var cal_col: Color = (GameData.CALIPER_PRESETS[cal_idx] as Dictionary)["color"] as Color
 	var neon_col: Color = (GameData.NEON_PRESETS[neon_idx] as Dictionary)["color"] as Color
 
+	var sp_style_idx: int = clampi(int(sty.get("spoiler_style", 0)), 0, GameData.SPOILER_STYLES.size() - 1)
+	var sp_dict: Dictionary = GameData.SPOILER_STYLES[sp_style_idx] as Dictionary
+	var has_wing: bool = (sp_style_idx != 1)
+	var wing_angle: float = clampf(float(tuning.get("wing_angle", 0.40)), 0.0, 1.0)
+	var eff_cd: float = maxf(0.20, float(car["drag_cd"]) + float(sp_dict.get("cd_add", 0.0)) + (wing_angle * 0.045 if has_wing else 0.0))
+	var downforce_coeff: float = float(sp_dict.get("downforce", 0.0)) * (0.65 + 0.70 * wing_angle) if has_wing else 0.0
+
 	return {
 		"car_id": str(car["id"]),
 		"car_name": str(car["name"]),
@@ -367,7 +378,10 @@ func compile_specs() -> Dictionary:
 		"rim_style": clampi(int(sty.get("rim_style", 0)), 0, GameData.RIM_STYLES.size() - 1),
 		"ride_height": clampf(float(sty.get("ride_height", 0.0)), -0.055, 0.045),
 		"camber_deg": clampf(float(sty.get("camber_deg", 0.0)), -10.0, 2.0),
-		"spoiler_style": clampi(int(sty.get("spoiler_style", 0)), 0, GameData.SPOILER_STYLES.size() - 1),
+		"spoiler_style": sp_style_idx,
+		"has_wing": has_wing,
+		"wing_angle": wing_angle,
+		"downforce_coeff": downforce_coeff,
 		"hood_charger": is_supercharger,
 		"hood_exit": bool(sty.get("hood_exit", false)),
 		"hp": crank_hp,
@@ -381,7 +395,7 @@ func compile_specs() -> Dictionary:
 		"weight": total_weight,
 		"grip": total_grip,
 		"tire_roll_mult": tire_roll_mult,
-		"drag_cd": float(car["drag_cd"]),
+		"drag_cd": eff_cd,
 		"frontal_area": float(car.get("frontal_area", 2.05)),
 		"wheelbase": float(car.get("wheelbase", 2.65)),
 		"cg_height": float(car.get("cg_height", 0.52)),

@@ -624,11 +624,11 @@ const RIM_STYLES: Array = [
 ]
 
 const SPOILER_STYLES: Array = [
-	{"id": 0, "name": "Сток"},
-	{"id": 1, "name": "Немає"},
-	{"id": 2, "name": "Дактейл"},
-	{"id": 3, "name": "GT-крило"},
-	{"id": 4, "name": "Драг-крило"}
+	{"id": 0, "name": "Сток", "downforce": 0.14, "cd_add": 0.000},
+	{"id": 1, "name": "Немає", "downforce": 0.00, "cd_add": -0.014},
+	{"id": 2, "name": "Дактейл", "downforce": 0.26, "cd_add": 0.015},
+	{"id": 3, "name": "GT-крило", "downforce": 0.52, "cd_add": 0.032},
+	{"id": 4, "name": "Драг-крило", "downforce": 0.68, "cd_add": 0.024}
 ]
 
 const RACE_DISTANCES: Array = [
