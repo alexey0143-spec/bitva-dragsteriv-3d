@@ -37,6 +37,9 @@ var weight_kg: float = 1100.0
 var base_grip: float = 1.0
 var boost_max: float = 0.0
 var redline: float = 6500.0
+var car_cd: float = 0.34
+var car_area: float = 2.05
+var car_downforce: float = 0.18
 
 var rpm: float = 950.0
 var boost: float = 0.0
@@ -122,6 +125,9 @@ func _load_car(car_id: String, max_tune: bool) -> void:
 	base_grip = float(cd.get("base_grip", 1.0)) * (1.45 if max_tune else 1.0)
 	boost_max = (2.4 if max_tune else (0.7 if base_hp >= 280.0 else 0.0))
 	redline = float(cd.get("base_redline", 6500.0)) + (1200.0 if max_tune else 0.0)
+	car_cd = float(cd.get("drag_cd", 0.34)) + (0.04 if max_tune else 0.0)
+	car_area = float(cd.get("frontal_area", 2.05))
+	car_downforce = 0.52 if max_tune else 0.16
 	nos_frac = 1.0
 	var specs: Dictionary = {
 		"car_model": str(cd["model"]),
@@ -697,15 +703,19 @@ func _physics_process(delta: float) -> void:
 		if hbrk:
 			v_fwd = lerpf(v_fwd, 0.0, clampf(delta * 3.8, 0.0, 1.0))
 		v_fwd += accel * delta
-		v_fwd -= v_fwd * (0.012 + spd * 0.00055) * delta
-		v_fwd = clampf(v_fwd, -22.0, 98.0 + hp * 0.025)
+		var aero_dec: float = (0.5 * 1.225 * car_cd * car_area * spd * spd) / maxf(600.0, weight_kg)
+		var roll_dec: float = 0.16 * (1.0 if v_fwd >= 0.0 else -1.0) if spd > 0.2 else 0.0
+		var drag_sign: float = 1.0 if v_fwd >= 0.0 else -1.0
+		v_fwd -= (aero_dec * drag_sign + roll_dec) * delta
+		v_fwd = clampf(v_fwd, -22.0, 108.0 + hp * 0.025)
 
 		var turn_sign: float = -1.0 if v_fwd < -0.5 else 1.0
 		var turn_fac: float = clampf(spd / 4.0, 0.0, 1.0)
 		var drift_boost: float = 1.35 if hbrk else 1.0
 		car_body.rotate_y(steer_cur * turn_fac * turn_sign * drift_boost * delta)
 
-		var lat_grip: float = base_grip * (1.6 if hbrk else 6.8)
+		var df_ratio: float = clampf((0.5 * 1.225 * car_downforce * car_area * spd * spd) / maxf(5000.0, weight_kg * 9.81), 0.0, 0.45)
+		var lat_grip: float = base_grip * (1.6 if hbrk else 6.8) * (1.0 + df_ratio)
 		v_lat = lerpf(v_lat, 0.0, clampf(lat_grip * delta, 0.0, 1.0))
 		vel.y = -0.5
 	else:

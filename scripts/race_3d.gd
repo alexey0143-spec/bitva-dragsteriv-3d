@@ -109,6 +109,9 @@ var smoke_left: GPUParticles3D = null
 var smoke_right: GPUParticles3D = null
 var tacho_widget: BeamNG.TachoWidget = null
 var pedals_widget: BeamNG.PedalsEngineWidget = null
+var p_slipstream_active: bool = false
+var slipstream_lbl: Label = null
+var wind_overlay: Control = null
 static var _road_tex_cache: Dictionary = {}
 
 func _ready() -> void:
@@ -213,6 +216,36 @@ func _apply_hud_theme() -> void:
 			pedals_widget.offset_right = 184.0
 			pedals_widget.offset_bottom = 212.0
 			hud_root.add_child(pedals_widget)
+		if wind_overlay == null:
+			wind_overlay = WindLinesOverlay.new()
+			wind_overlay.set_anchors_preset(Control.PRESET_FULL_RECT)
+			wind_overlay.mouse_filter = Control.MOUSE_FILTER_IGNORE
+			hud_root.add_child(wind_overlay)
+			hud_root.move_child(wind_overlay, 0)
+		if slipstream_lbl == null:
+			slipstream_lbl = Label.new()
+			slipstream_lbl.text = "СЛІПСТРІМ  -35% ОПІР"
+			slipstream_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+			slipstream_lbl.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+			slipstream_lbl.mouse_filter = Control.MOUSE_FILTER_IGNORE
+			slipstream_lbl.anchor_left = 0.5
+			slipstream_lbl.anchor_right = 0.5
+			slipstream_lbl.anchor_top = 0.0
+			slipstream_lbl.anchor_bottom = 0.0
+			slipstream_lbl.offset_left = -115.0
+			slipstream_lbl.offset_right = 115.0
+			slipstream_lbl.offset_top = 98.0
+			slipstream_lbl.offset_bottom = 128.0
+			slipstream_lbl.add_theme_font_size_override("font_size", 15)
+			slipstream_lbl.add_theme_color_override("font_color", Color(0.55, 0.92, 1.0, 1.0))
+			var sb: StyleBoxFlat = StyleBoxFlat.new()
+			sb.bg_color = Color(0.04, 0.14, 0.22, 0.82)
+			sb.border_color = Color(0.35, 0.85, 1.0, 0.85)
+			sb.set_border_width_all(1)
+			sb.set_corner_radius_all(5)
+			slipstream_lbl.add_theme_stylebox_override("normal", sb)
+			slipstream_lbl.visible = false
+			hud_root.add_child(slipstream_lbl)
 
 func _set_gas(v: bool) -> void:
 	gas_held = v
@@ -1175,7 +1208,10 @@ func _substep_player(dt: float) -> void:
 	var mass: float = float(specs["weight"])
 	var wheel_r: float = maxf(0.24, float(specs.get("wheel_radius", 0.33)))
 	var cd_area: float = float(specs["drag_cd"]) * float(specs.get("frontal_area", 2.05))
-	var aero_force: float = 0.5 * AIR_DENSITY * cd_area * p_speed * p_speed
+	var gap_z: float = bot_car.position.z - player_car.position.z
+	p_slipstream_active = (gap_z > 1.5 and gap_z <= 25.0 and (p_speed * 3.6) >= 130.0 and not p_finished and not b_finished)
+	var aero_mult: float = 0.65 if p_slipstream_active else 1.0
+	var aero_force: float = 0.5 * AIR_DENSITY * cd_area * p_speed * p_speed * aero_mult
 	var rolling_force: float = mass * GRAVITY * 0.015 * float(specs.get("tire_roll_mult", 1.0))
 
 	if p_finished:
@@ -1256,6 +1292,8 @@ func _substep_player(dt: float) -> void:
 			driven_normal_N = mass * GRAVITY * 0.94
 		elif p_dt == "FWD":
 			driven_normal_N = maxf(mass * GRAVITY * 0.34, mass * GRAVITY * 0.60 - delta_weight_N * 0.65)
+		var downforce_N: float = 0.5 * AIR_DENSITY * float(specs.get("downforce_coeff", 0.14)) * float(specs.get("frontal_area", 2.05)) * p_speed * p_speed
+		driven_normal_N += downforce_N * (0.95 if p_dt == "AWD" else 0.72)
 
 		# Максимальна сила зачепу шин: F_max = mu * N_driven
 		var mu_static: float = float(specs["grip"]) * 0.96
@@ -1533,3 +1571,41 @@ func _update_ui() -> void:
 		gear_big_lbl.modulate = BeamNG.ORANGE
 	else:
 		gear_big_lbl.modulate = Color.WHITE
+
+	if slipstream_lbl != null:
+		slipstream_lbl.visible = p_slipstream_active
+	if wind_overlay != null:
+		wind_overlay.set_wind(p_slipstream_active, p_speed, _last_ui_dt)
+
+class WindLinesOverlay extends Control:
+	var active: bool = false
+	var phase: float = 0.0
+	var intensity: float = 0.0
+
+	func set_wind(is_on: bool, speed_mps: float, dt: float) -> void:
+		var target_i: float = clampf((speed_mps * 3.6 - 125.0) / 140.0, 0.25, 1.0) if is_on else 0.0
+		var next_i: float = lerpf(intensity, target_i, clampf(dt * 8.0, 0.0, 1.0))
+		var changed: bool = absf(next_i - intensity) > 0.005 or next_i > 0.01
+		intensity = next_i
+		active = is_on
+		if intensity > 0.01:
+			phase = fmod(phase + dt * (2.6 + speed_mps * 0.045), 1.0)
+		if changed:
+			queue_redraw()
+
+	func _draw() -> void:
+		if intensity <= 0.01:
+			return
+		var sz: Vector2 = size
+		var col: Color = Color(0.70, 0.94, 1.0, 0.26 * intensity)
+		for i in range(6):
+			var fi: float = float(i)
+			var y_frac: float = 0.14 + fi * 0.145
+			var y: float = sz.y * y_frac
+			var offset: float = fmod(phase + fi * 0.29, 1.0)
+			var len_px: float = 48.0 + 64.0 * intensity
+			var x_l: float = lerpf(sz.x * 0.18, -len_px, offset)
+			var x_r: float = lerpf(sz.x * 0.82, sz.x + len_px, offset)
+			draw_line(Vector2(x_l, y), Vector2(x_l + len_px, y + 6.0), col, 1.6, true)
+			draw_line(Vector2(x_r, y), Vector2(x_r - len_px, y + 6.0), col, 1.6, true)
+

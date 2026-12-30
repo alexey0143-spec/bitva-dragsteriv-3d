@@ -806,6 +806,11 @@ func _on_boost_ctrl_changed(v: float, lbl: Label) -> void:
 	lbl.text = "Буст-контролер: %d%%%s" % [pct, warn]
 	_refresh_all(false)
 
+func _on_wing_angle_changed(v: float, lbl: Label) -> void:
+	var tuning: Dictionary = GameManager.get_current_config()["tuning"] as Dictionary
+	GameManager.set_tuning(float(tuning["final_drive"]), float(tuning["tire_psi"]), float(tuning.get("boost_ctrl", 1.0)), v / 15.0)
+	lbl.text = "Кут антикрила: %d°  (Менший опір <-> Більший притиск)" % int(round(v))
+
 func _on_reset_tuning() -> void:
 	GameManager.reset_tuning_to_default()
 	_refresh_all(false)
@@ -992,6 +997,21 @@ func _rebuild_right_list(specs: Dictionary) -> void:
 		UIHelpers.style_mobile_slider(bc_sl)
 		bc_sl.value_changed.connect(_on_boost_ctrl_changed.bind(lbl3))
 		content_vbox.add_child(bc_sl)
+
+		if bool(specs.get("has_wing", true)):
+			var w_deg: float = float(specs.get("wing_angle", 0.40)) * 15.0
+			var lbl4: Label = Label.new()
+			lbl4.text = "Кут антикрила: %d°  (Менший опір <-> Більший притиск)" % int(round(w_deg))
+			lbl4.add_theme_font_size_override("font_size", 13)
+			content_vbox.add_child(lbl4)
+			var w_sl: HSlider = HSlider.new()
+			w_sl.min_value = 0.0
+			w_sl.max_value = 15.0
+			w_sl.step = 1.0
+			w_sl.value = w_deg
+			UIHelpers.style_mobile_slider(w_sl)
+			w_sl.value_changed.connect(_on_wing_angle_changed.bind(lbl4))
+			content_vbox.add_child(w_sl)
 
 		var rst_t: Button = Button.new()
 		rst_t.custom_minimum_size = Vector2(0.0, 42.0)
