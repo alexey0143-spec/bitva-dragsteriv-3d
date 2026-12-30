@@ -193,7 +193,9 @@ const CARS: Array = [
 ]
 
 const PART_CATEGORIES: Array[String] = [
-	"engine", "block", "pistons", "cams", "valves", "turbo", "cooling", "fuel", "nos", "gearbox", "tires", "chassis"
+	"engine", "block", "pistons", "cams", "valves",
+	"turbo", "cooling", "fuel", "nos", "ecu",
+	"drivetrain", "gearbox", "diff", "tires", "chassis"
 ]
 
 const PARTS: Dictionary = {
@@ -469,36 +471,97 @@ const PARTS: Dictionary = {
 		{"id": "nos_wet", "name": "Мокрий NOS (Wet Direct +240 к.с.)", "price": 6400, "model": "res://models/parts/nos_nitrous_kit.glb", "desc": "Потужний вприск +240 к.с. на 3.8 сек", "nos_hp": 240.0, "nos_time": 3.8, "weight": 16.0},
 		{"id": "nos_350", "name": "Подвійний балон Pro (+420 к.с.)", "price": 16000, "model": "res://models/parts/nos_nitrous_kit.glb", "desc": "Максимальний тиск +420 к.с. на 5.5 сек", "nos_hp": 420.0, "nos_time": 5.5, "weight": 24.0}
 	],
+	"ecu": [
+		{
+			"id": "ecu_stock", "name": "Сток ЕБУ (Завод)", "price": 0, "model": "",
+			"desc": "Заводська прошивка без систем старту",
+			"hp_mult": 1.00, "two_step": false, "transbrake": false, "weight": 0.0
+		},
+		{
+			"id": "ecu_s1", "name": "Чіп-тюнінг Stage 1", "price": 2400, "model": "",
+			"desc": "+6% к.с. | Оптимізація карт запалювання",
+			"hp_mult": 1.06, "two_step": false, "transbrake": false, "weight": 0.0
+		},
+		{
+			"id": "ecu_s2", "name": "Чіп Stage 2 + 2-Step / Anti-Lag", "price": 7800, "model": "",
+			"desc": "+12% к.с. | 2-Step на старті: роздув турбіни + відстріли!",
+			"hp_mult": 1.12, "two_step": true, "transbrake": false, "weight": 0.0
+		},
+		{
+			"id": "ecu_s3", "name": "Чіп Stage 3 + 2-Step + Трансбрейк", "price": 18500, "model": "",
+			"desc": "+18% к.с. | Трансбрейк фіксує авто на лінії і миттєво вистрілює!",
+			"hp_mult": 1.18, "two_step": true, "transbrake": true, "weight": 2.0
+		}
+	],
+	"drivetrain": [
+		{
+			"id": "dt_stock", "name": "Рідний привід авто (Сток)", "price": 0, "model": "",
+			"desc": "Заводська схема приводу авто",
+			"mode": "stock", "grip_add": 0.0, "weight": 0.0
+		},
+		{
+			"id": "dt_fwd", "name": "Свап приводу: Передній (FWD)", "price": 3200, "model": "",
+			"desc": "Легший на -20 кг | Передній привід",
+			"mode": "FWD", "grip_add": 0.0, "weight": -20.0
+		},
+		{
+			"id": "dt_rwd", "name": "Свап приводу: Задній (RWD)", "price": 4500, "model": "",
+			"desc": "+10 кг | Класичний драг-привід з віллі",
+			"mode": "RWD", "grip_add": 0.05, "weight": 10.0
+		},
+		{
+			"id": "dt_awd", "name": "Свап приводу: Повний (AWD)", "price": 14500, "model": "",
+			"desc": "+80 кг | Прибирає букс на старті (+0.22 зачепу)",
+			"mode": "AWD", "grip_add": 0.22, "weight": 80.0
+		}
+	],
 	"gearbox": [
 		{
 			"id": "gb_stock", "name": "5-ст. Механічна КПП (Сток)", "price": 0,
 			"model": "res://models/parts/gearbox_6spd_seq.glb",
 			"desc": "5 передач | Перемикання 0.20 с | ККД 88%",
-			"gears": 5, "ratios": [3.25, 2.08, 1.44, 1.06, 0.84], "shift_delay": 0.20, "eff": 0.88, "weight": 0.0
+			"gears": 5, "ratios": [3.25, 2.08, 1.44, 1.06, 0.84], "shift_delay": 0.20, "eff": 0.88, "no_lift_shift": false, "weight": 0.0
 		},
 		{
-			"id": "gb_seq", "name": "6-ст. Кулачкова Секвенталка", "price": 8500,
+			"id": "gb_seq", "name": "Кулачкова КПП (Dogbox 6-ст.)", "price": 8500,
 			"model": "res://models/parts/gearbox_6spd_seq.glb",
-			"desc": "6 щільних передач | Бліц 0.06 с | ККД 93%",
-			"gears": 6, "ratios": [3.40, 2.36, 1.75, 1.35, 1.08, 0.89], "shift_delay": 0.06, "eff": 0.93, "weight": -18.0
+			"desc": "Миттєві перемикання 0.04 с без втрати бусту | ККД 93%",
+			"gears": 6, "ratios": [3.40, 2.36, 1.75, 1.35, 1.08, 0.89], "shift_delay": 0.04, "eff": 0.93, "no_lift_shift": true, "weight": -18.0
 		},
 		{
-			"id": "gb_glide", "name": "2/3-ст. Драг Powerglide Pro", "price": 24000,
+			"id": "gb_glide", "name": "Драг-автомат Powerglide Pro", "price": 24000,
 			"model": "res://models/parts/gearbox_powerglide.glb",
-			"desc": "3 довгі драг-передачі | Без втрати бусту 0.03 с | ККД 95%",
-			"gears": 3, "ratios": [2.18, 1.42, 1.00], "shift_delay": 0.03, "eff": 0.95, "weight": -26.0
+			"desc": "Довгі передачі під 1000+ к.с. | 0.02 с без втрати бусту | ККД 95%",
+			"gears": 3, "ratios": [2.18, 1.42, 1.00], "shift_delay": 0.02, "eff": 0.95, "no_lift_shift": true, "weight": -26.0
+		}
+	],
+	"diff": [
+		{
+			"id": "dif_stock", "name": "Диференціал (Сток)", "price": 0, "model": "",
+			"desc": "Вільний диференціал без блокування",
+			"grip_add": 0.0, "weight": 0.0
+		},
+		{
+			"id": "dif_lsd", "name": "Блокування LSD 1.5-Way", "price": 3400, "model": "",
+			"desc": "+0.18 зачепу | Рівномірна тяга на обидва колеса",
+			"grip_add": 0.18, "weight": 4.0
+		},
+		{
+			"id": "dif_weld", "name": "Заварка (100% Spool Lock)", "price": 7200, "model": "",
+			"desc": "+0.34 зачепу | Жорстке блокування під пряму",
+			"grip_add": 0.34, "weight": 6.0
 		}
 	],
 	"tires": [
 		{"id": "tir_street", "name": "Дорожня гума (Сток)", "price": 0, "desc": "Базовий зачіп (буксує >300 к.с.)", "use_drag_wheels": false, "grip_add": 0.0, "weight": 0.0},
-		{"id": "tir_slick", "name": "Драг-сліки Mickey + Скінні", "price": 3600, "desc": "+0.58 зачепу | М'яка боковина", "use_drag_wheels": true, "grip_add": 0.58, "weight": -12.0},
-		{"id": "tir_pro", "name": "Про-сліки 33x16 Beadlock", "price": 14000, "desc": "+1.08 зачепу | Максимальний старт з виллі", "use_drag_wheels": true, "grip_add": 1.08, "weight": -18.0}
+		{"id": "tir_slick", "name": "Напівсліки Semi-Slick R888", "price": 3600, "desc": "+0.58 зачепу | М'яка боковина", "use_drag_wheels": true, "grip_add": 0.58, "weight": -12.0},
+		{"id": "tir_pro", "name": "Драг-сліки Hoosier Pro 33x16", "price": 14000, "desc": "+1.12 зачепу | Максимальний старт з віллі", "use_drag_wheels": true, "grip_add": 1.12, "weight": -18.0}
 	],
 	"chassis": [
 		{"id": "ch_stock", "name": "Сток кузов", "price": 0, "desc": "Заводська вага", "weight": 0.0, "wheelie_bar": false, "parachute": false},
-		{"id": "ch_light", "name": "Полегшення кузова (-120 кг)", "price": 2200, "desc": "Карбон та зняття обшивки", "weight": -120.0, "wheelie_bar": false, "parachute": false},
-		{"id": "ch_wbar", "name": "Трубчастий Віллі-бар (-180 кг)", "price": 6800, "desc": "Обмежує кут віллі і тримає розгін", "weight": -180.0, "wheelie_bar": true, "parachute": false},
-		{"id": "ch_promod", "name": "Віллі-бар + Подвійний Парашут (-260 кг)", "price": 22000, "desc": "Повний драг-пакет Pro Mod", "weight": -260.0, "wheelie_bar": true, "parachute": true}
+		{"id": "ch_light", "name": "Зняття салону (-120 кг)", "price": 2200, "desc": "Полегшення інтер'єру та шумоізоляції", "weight": -120.0, "wheelie_bar": false, "parachute": false},
+		{"id": "ch_wbar", "name": "Каркас + Віллі-бар (-180 кг)", "price": 6800, "desc": "Трубчастий каркас і віллі-бар для старту", "weight": -180.0, "wheelie_bar": true, "parachute": false},
+		{"id": "ch_promod", "name": "Карбонові панелі + Парашут (-250 кг)", "price": 22000, "desc": "Максимальне полегшення -250 кг + віллі-бар + парашут", "weight": -250.0, "wheelie_bar": true, "parachute": true}
 	]
 }
 

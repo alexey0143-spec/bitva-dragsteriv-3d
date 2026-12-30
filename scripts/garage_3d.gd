@@ -55,7 +55,7 @@ var map_buttons: Array[Button] = []
 var specs_widget: BeamNG.GarageSpecsWidget = null
 
 func _ready() -> void:
-	sub_bar.columns = 4
+	sub_bar.columns = 5
 	UIHelpers.setup_mobile_scroll(right_scroll)
 	_build_3d_showroom_props()
 	_build_menu_button()
@@ -512,13 +512,16 @@ func _build_category_buttons() -> void:
 		"engine": "Свап",
 		"block": "Блок",
 		"pistons": "Поршні",
-		"cams": "Ковка/Вали",
+		"cams": "Вали",
 		"valves": "Клапани",
 		"turbo": "Наддув",
 		"cooling": "Охолодж.",
 		"fuel": "Паливо",
 		"nos": "NOS",
+		"ecu": "Електрон.",
+		"drivetrain": "Привід",
 		"gearbox": "КПП",
+		"diff": "Дифер.",
 		"tires": "Гума",
 		"chassis": "Шасі"
 	}
@@ -774,7 +777,15 @@ func _on_final_drive_changed(v: float, lbl: Label) -> void:
 func _on_tire_psi_changed(v: float, lbl: Label) -> void:
 	var tuning: Dictionary = GameManager.get_current_config()["tuning"] as Dictionary
 	GameManager.set_tuning(float(tuning["final_drive"]), v)
-	lbl.text = "Тиск у задніх шинах: %.1f PSI" % v
+	lbl.text = "Тиск у шинах: %.1f PSI  (нижче = старт, вище = максималка)" % v
+
+func _on_boost_ctrl_changed(v: float, lbl: Label) -> void:
+	var tuning: Dictionary = GameManager.get_current_config()["tuning"] as Dictionary
+	GameManager.set_tuning(float(tuning["final_drive"]), float(tuning["tire_psi"]), v)
+	var pct: int = int(round(v * 100.0))
+	var warn: String = " [ЧЕРВОНА ЗОНА!]" if v > 1.05 else ""
+	lbl.text = "Буст-контролер: %d%%%s" % [pct, warn]
+	_refresh_all(false)
 
 func _on_reset_tuning() -> void:
 	GameManager.reset_tuning_to_default()
@@ -927,7 +938,7 @@ func _rebuild_right_list(specs: Dictionary) -> void:
 		content_vbox.add_child(fd_sl)
 
 		var lbl2: Label = Label.new()
-		lbl2.text = "Тиск у задніх шинах: %.1f PSI  (нижче = кращий зачіп)" % float(specs["tire_psi"])
+		lbl2.text = "Тиск у шинах: %.1f PSI  (нижче = старт, вище = максималка)" % float(specs["tire_psi"])
 		lbl2.add_theme_font_size_override("font_size", 13)
 		content_vbox.add_child(lbl2)
 		var psi_sl: HSlider = HSlider.new()
@@ -938,6 +949,21 @@ func _rebuild_right_list(specs: Dictionary) -> void:
 		UIHelpers.style_mobile_slider(psi_sl)
 		psi_sl.value_changed.connect(_on_tire_psi_changed.bind(lbl2))
 		content_vbox.add_child(psi_sl)
+
+		var bc_val: float = float(specs.get("boost_ctrl", 1.0))
+		var lbl3: Label = Label.new()
+		var bc_warn: String = " [ЧЕРВОНА ЗОНА!]" if bc_val > 1.05 else ""
+		lbl3.text = "Буст-контролер: %d%%%s  (тиск наддуву)" % [int(round(bc_val * 100.0)), bc_warn]
+		lbl3.add_theme_font_size_override("font_size", 13)
+		content_vbox.add_child(lbl3)
+		var bc_sl: HSlider = HSlider.new()
+		bc_sl.min_value = 0.60
+		bc_sl.max_value = 1.35
+		bc_sl.step = 0.05
+		bc_sl.value = bc_val
+		UIHelpers.style_mobile_slider(bc_sl)
+		bc_sl.value_changed.connect(_on_boost_ctrl_changed.bind(lbl3))
+		content_vbox.add_child(bc_sl)
 
 		var rst_t: Button = Button.new()
 		rst_t.custom_minimum_size = Vector2(0.0, 42.0)

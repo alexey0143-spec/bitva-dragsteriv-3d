@@ -145,15 +145,19 @@ func set_paint_index(idx: int) -> void:
 	cfg["paint_idx"] = clampi(idx, 0, GameData.PAINT_PRESETS.size() - 1)
 	save_game()
 
-func set_tuning(final_drive: float, tire_psi: float) -> void:
+func set_tuning(final_drive: float, tire_psi: float, boost_ctrl: float = -1.0) -> void:
 	var cfg: Dictionary = get_current_config()
 	var tuning: Dictionary = cfg["tuning"] as Dictionary
 	tuning["final_drive"] = clampf(final_drive, 2.5, 5.2)
 	tuning["tire_psi"] = clampf(tire_psi, 10.0, 35.0)
+	if boost_ctrl > 0.0:
+		tuning["boost_ctrl"] = clampf(boost_ctrl, 0.60, 1.35)
+	elif not tuning.has("boost_ctrl"):
+		tuning["boost_ctrl"] = 1.0
 	save_game()
 
 func reset_tuning_to_default() -> void:
-	set_tuning(3.70, 28.0)
+	set_tuning(3.70, 28.0, 1.0)
 
 func compile_specs() -> Dictionary:
 	var car: Dictionary = get_current_car_data()
@@ -169,7 +173,10 @@ func compile_specs() -> Dictionary:
 	var cool: Dictionary = get_installed_part("cooling")
 	var fuel: Dictionary = get_installed_part("fuel")
 	var nos: Dictionary = get_installed_part("nos")
+	var ecu: Dictionary = get_installed_part("ecu")
+	var dt_part: Dictionary = get_installed_part("drivetrain")
 	var gb: Dictionary = get_installed_part("gearbox")
+	var dif: Dictionary = get_installed_part("diff")
 	var tir: Dictionary = get_installed_part("tires")
 	var ch: Dictionary = get_installed_part("chassis")
 
@@ -197,9 +204,11 @@ func compile_specs() -> Dictionary:
 		* float(val["hp_mult"])
 		* float(trb.get("na_hp_mult", 1.0))
 		* float(fuel.get("hp_mult", 1.0))
+		* float(ecu.get("hp_mult", 1.0))
 	)
 
-	var boost_bar: float = float(trb["boost_bar"])
+	var boost_ctrl: float = clampf(float(tuning.get("boost_ctrl", 1.0)), 0.60, 1.35)
+	var boost_bar: float = float(trb["boost_bar"]) * boost_ctrl
 	var boost_eff: float = float(trb.get("boost_eff", 0.45))
 	var boost_type: String = str(trb.get("type", "na"))
 	# Синергія продувки ГБЦ з наддувом: 4V/5V голови краще реалізують високий тиск
@@ -226,15 +235,29 @@ func compile_specs() -> Dictionary:
 		+ float(cool.get("weight", 0.0))
 		+ float(fuel.get("weight", 0.0))
 		+ float(nos["weight"])
+		+ float(ecu.get("weight", 0.0))
+		+ float(dt_part.get("weight", 0.0))
 		+ float(gb["weight"])
+		+ float(dif.get("weight", 0.0))
 		+ float(tir["weight"])
 		+ float(ch["weight"])
 	)
 	var total_weight: float = maxf(580.0, raw_weight)
 
+	var dt_mode: String = str(dt_part.get("mode", "stock"))
+	var eff_drivetrain: String = str(car.get("drivetrain", "RWD")) if dt_mode == "stock" else dt_mode
+
 	var psi: float = float(tuning.get("tire_psi", 28.0))
 	var psi_bonus: float = (28.0 - psi) * 0.016
-	var total_grip: float = maxf(0.75, float(car["base_grip"]) + float(tir["grip_add"]) + psi_bonus)
+	var tire_roll_mult: float = 1.0 + maxf(0.0, (28.0 - psi) * 0.018)
+	var total_grip: float = maxf(
+		0.75,
+		float(car["base_grip"])
+		+ float(dt_part.get("grip_add", 0.0))
+		+ float(dif.get("grip_add", 0.0))
+		+ float(tir["grip_add"])
+		+ psi_bonus
+	)
 
 	var paint_idx: int = int(cfg.get("paint_idx", 0))
 	var paint_col: Color = car["default_paint"] as Color
@@ -278,7 +301,7 @@ func compile_specs() -> Dictionary:
 		"car_id": str(car["id"]),
 		"car_name": str(car["name"]),
 		"car_model": str(car["model"]),
-		"drivetrain": str(car.get("drivetrain", "RWD")),
+		"drivetrain": eff_drivetrain,
 		"eng_scale": float(car["eng_scale"]),
 		"tier": int(car["tier"]),
 		"paint_color": paint_col,
@@ -293,6 +316,7 @@ func compile_specs() -> Dictionary:
 		"high_tq_mult": float(val.get("high_tq_mult", 1.0)),
 		"weight": total_weight,
 		"grip": total_grip,
+		"tire_roll_mult": tire_roll_mult,
 		"drag_cd": float(car["drag_cd"]),
 		"frontal_area": float(car.get("frontal_area", 2.05)),
 		"wheelbase": float(car.get("wheelbase", 2.65)),
@@ -303,6 +327,10 @@ func compile_specs() -> Dictionary:
 		"overboost_bar": overboost_bar,
 		"cool_mult": cool_mult,
 		"heat_resist": heat_resist,
+		"boost_ctrl": boost_ctrl,
+		"two_step": bool(ecu.get("two_step", false)),
+		"transbrake": bool(ecu.get("transbrake", false)),
+		"no_lift_shift": bool(gb.get("no_lift_shift", false)),
 		"engine_model": eng_model,
 		"pistons_model": str(pis["model"]),
 		"valves_model": str(val["model"]),
