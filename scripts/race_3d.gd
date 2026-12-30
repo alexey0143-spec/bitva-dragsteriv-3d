@@ -1179,7 +1179,7 @@ func _substep_player(dt: float) -> void:
 	var rolling_force: float = mass * GRAVITY * 0.015 * float(specs.get("tire_roll_mult", 1.0))
 
 	if p_finished:
-		var has_chute: bool = bool(specs["parachute"])
+		var has_chute: bool = bool(specs["parachute"]) and p_trap_kmh >= 260.0
 		var chute_area: float = 0.0
 		if has_chute:
 			p_chute_prog = minf(1.0, p_chute_prog + dt * 3.2)

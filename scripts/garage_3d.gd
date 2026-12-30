@@ -53,10 +53,12 @@ var active_boost_filter: String = "all"
 var dist_buttons: Array[Button] = []
 var map_buttons: Array[Button] = []
 var specs_widget: BeamNG.GarageSpecsWidget = null
+var tab_styling: Button = null
 
 func _ready() -> void:
 	sub_bar.columns = 5
 	UIHelpers.setup_mobile_scroll(right_scroll)
+	_build_styling_tab_button()
 	_build_3d_showroom_props()
 	_build_menu_button()
 	_build_distance_selector()
@@ -71,11 +73,26 @@ func _ready() -> void:
 
 	tab_parts.pressed.connect(_switch_tab.bind("parts"))
 	tab_tuning.pressed.connect(_switch_tab.bind("tuning"))
+	if tab_styling != null:
+		tab_styling.pressed.connect(_switch_tab.bind("styling"))
 	tab_cars.pressed.connect(_switch_tab.bind("cars"))
 	tab_tourneys.pressed.connect(_switch_tab.bind("tourneys"))
 
 	_build_category_buttons()
 	_refresh_all(true)
+
+func _build_styling_tab_button() -> void:
+	var tabs_bar: HBoxContainer = tab_parts.get_parent() as HBoxContainer
+	if tabs_bar == null:
+		return
+	tab_styling = Button.new()
+	tab_styling.name = "TabStyling"
+	tab_styling.text = "Стайлінг"
+	tab_styling.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	tab_styling.custom_minimum_size = tab_tuning.custom_minimum_size
+	tab_styling.add_theme_font_size_override("font_size", 13)
+	tabs_bar.add_child(tab_styling)
+	tabs_bar.move_child(tab_styling, 2)
 
 func _build_menu_button() -> void:
 	var top_hbox: HBoxContainer = tier_badge.get_parent() as HBoxContainer
@@ -482,6 +499,8 @@ func _refresh_tab_styles() -> void:
 		{"id": "cars", "btn": tab_cars},
 		{"id": "tourneys", "btn": tab_tourneys}
 	]
+	if tab_styling != null:
+		tabs.append({"id": "styling", "btn": tab_styling})
 	for item: Dictionary in tabs:
 		var tid: String = str(item["id"])
 		var b: Button = item["btn"] as Button
@@ -791,6 +810,41 @@ func _on_reset_tuning() -> void:
 	GameManager.reset_tuning_to_default()
 	_refresh_all(false)
 
+func _on_set_styling_opt(key: String, val: Variant) -> void:
+	GameManager.set_styling_value(key, val)
+	_refresh_all(true)
+
+func _on_toggle_styling_bool(key: String) -> void:
+	var cur: bool = bool(GameManager.get_current_styling().get(key, false))
+	GameManager.set_styling_value(key, not cur)
+	_refresh_all(true)
+
+func _on_tint_changed(v: float, lbl: Label) -> void:
+	GameManager.set_styling_value("window_tint", v / 100.0)
+	lbl.text = "Тонування скла: %d%%" % int(round(v))
+	car_anchor.build_car(GameManager.compile_specs())
+
+func _on_ride_height_changed(v: float, lbl: Label) -> void:
+	GameManager.set_styling_value("ride_height", v / 1000.0)
+	lbl.text = "Кліренс (койловери): %+d мм" % int(round(v))
+	car_anchor.build_car(GameManager.compile_specs())
+
+func _on_camber_changed(v: float, lbl: Label) -> void:
+	GameManager.set_styling_value("camber_deg", v)
+	lbl.text = "Розвал коліс (Camber): %.1f°" % v
+	car_anchor.build_car(GameManager.compile_specs())
+
+func _on_reset_styling() -> void:
+	GameManager.reset_styling_to_default()
+	_refresh_all(true)
+
+func _add_section_header(txt: String) -> void:
+	var lbl: Label = Label.new()
+	lbl.text = txt
+	lbl.add_theme_font_size_override("font_size", 13)
+	lbl.add_theme_color_override("font_color", BeamNG.ORANGE)
+	content_vbox.add_child(lbl)
+
 func _on_reset_all() -> void:
 	GameManager.reset_all()
 	_reset_camera()
@@ -897,33 +951,7 @@ func _rebuild_right_list(specs: Dictionary) -> void:
 			content_vbox.add_child(btn)
 
 	elif active_tab == "tuning":
-		var plbl: Label = Label.new()
-		plbl.text = "Фарбування кузова (3D Clearcoat Лак):"
-		plbl.add_theme_font_size_override("font_size", 14)
-		plbl.add_theme_color_override("font_color", BeamNG.TEXT_MUTED)
-		content_vbox.add_child(plbl)
-
-		var grid: GridContainer = GridContainer.new()
-		grid.columns = 3
-		grid.add_theme_constant_override("h_separation", 6)
-		grid.add_theme_constant_override("v_separation", 6)
-		var cur_car: Dictionary = GameManager.get_current_car_data()
-		for i: int in range(GameData.PAINT_PRESETS.size()):
-			var pr: Dictionary = GameData.PAINT_PRESETS[i] as Dictionary
-			var pname: String = str(pr["name"])
-			var sw_col: Color = (cur_car["default_paint"] as Color) if i == 0 else (pr["color"] as Color)
-			var pbtn: Button = Button.new()
-			pbtn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-			pbtn.custom_minimum_size = Vector2(0.0, 36.0)
-			var is_sel: bool = int(specs["paint_idx"]) == i
-			pbtn.text = ("✓ " + pname) if is_sel else pname
-			var bg_c: Color = Color(sw_col.r * 0.48 + 0.06, sw_col.g * 0.48 + 0.06, sw_col.b * 0.48 + 0.07, 0.94)
-			var br_c: Color = BeamNG.ORANGE if is_sel else BeamNG.BORDER_SUBTLE
-			BeamNG.style_btn(pbtn, bg_c, br_c, 4)
-			pbtn.pressed.connect(_on_select_paint.bind(i))
-			grid.add_child(pbtn)
-		content_vbox.add_child(grid)
-
+		_add_section_header("ТОНКА НАСТРОЙКА ХОДОВОЇ ТА БУСТУ")
 		var lbl1: Label = Label.new()
 		lbl1.text = "Головна пара КПП: %.2f  (тяга зі старту <-> максималка)" % float(specs["final_drive"])
 		lbl1.add_theme_font_size_override("font_size", 13)
@@ -978,6 +1006,237 @@ func _rebuild_right_list(specs: Dictionary) -> void:
 		BeamNG.style_btn(rst_all, Color(0.22, 0.08, 0.08, 0.90), BeamNG.RED, 5)
 		rst_all.pressed.connect(_on_reset_all)
 		content_vbox.add_child(rst_all)
+
+	elif active_tab == "styling":
+		# 1. Фарбування кузова + Тип покриття
+		_add_section_header("ФАРБУВАННЯ КУЗОВА ТА ПОКРИТТЯ")
+		var pgrid: GridContainer = GridContainer.new()
+		pgrid.columns = 4
+		pgrid.add_theme_constant_override("h_separation", 5)
+		pgrid.add_theme_constant_override("v_separation", 5)
+		var cur_car: Dictionary = GameManager.get_current_car_data()
+		for i: int in range(GameData.PAINT_PRESETS.size()):
+			var pr: Dictionary = GameData.PAINT_PRESETS[i] as Dictionary
+			var pname: String = str(pr["name"])
+			var sw_col: Color = (cur_car["default_paint"] as Color) if i == 0 else (pr["color"] as Color)
+			var pbtn: Button = Button.new()
+			pbtn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+			pbtn.custom_minimum_size = Vector2(0.0, 34.0)
+			pbtn.add_theme_font_size_override("font_size", 12)
+			var is_sel: bool = int(specs["paint_idx"]) == i
+			pbtn.text = ("✓ " + pname) if is_sel else pname
+			var bg_c: Color = Color(sw_col.r * 0.48 + 0.06, sw_col.g * 0.48 + 0.06, sw_col.b * 0.48 + 0.07, 0.94)
+			BeamNG.style_btn(pbtn, bg_c, BeamNG.ORANGE if is_sel else BeamNG.BORDER_SUBTLE, 4)
+			pbtn.pressed.connect(_on_select_paint.bind(i))
+			pgrid.add_child(pbtn)
+		content_vbox.add_child(pgrid)
+
+		var fgrid: GridContainer = GridContainer.new()
+		fgrid.columns = 3
+		fgrid.add_theme_constant_override("h_separation", 5)
+		fgrid.add_theme_constant_override("v_separation", 5)
+		var cur_fin: String = str(specs.get("paint_finish", "metallic"))
+		for fin_v: Variant in GameData.PAINT_FINISHES:
+			var fd: Dictionary = fin_v as Dictionary
+			var fid_p: String = str(fd["id"])
+			var fb: Button = Button.new()
+			fb.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+			fb.custom_minimum_size = Vector2(0.0, 34.0)
+			fb.add_theme_font_size_override("font_size", 12)
+			fb.text = str(fd["name"])
+			if cur_fin == fid_p:
+				BeamNG.style_btn_active(fb, BeamNG.ORANGE, 4)
+			else:
+				BeamNG.style_btn(fb, BeamNG.BG_BTN, BeamNG.BORDER_SUBTLE, 4)
+			fb.pressed.connect(_on_set_styling_opt.bind("paint_finish", fid_p))
+			fgrid.add_child(fb)
+		content_vbox.add_child(fgrid)
+
+		# 2. Тонування, Фари, Супорти, Неон
+		_add_section_header("СКЛО, ОПТИКА, СУПОРТИ ТА НЕОН")
+		var tint_pct: int = int(round(float(specs.get("window_tint", 0.75)) * 100.0))
+		var t_lbl: Label = Label.new()
+		t_lbl.text = "Тонування скла: %d%%" % tint_pct
+		t_lbl.add_theme_font_size_override("font_size", 13)
+		content_vbox.add_child(t_lbl)
+		var t_sl: HSlider = HSlider.new()
+		t_sl.min_value = 0.0
+		t_sl.max_value = 90.0
+		t_sl.step = 5.0
+		t_sl.value = float(tint_pct)
+		UIHelpers.style_mobile_slider(t_sl)
+		t_sl.value_changed.connect(_on_tint_changed.bind(t_lbl))
+		content_vbox.add_child(t_sl)
+
+		var hl_lbl: Label = Label.new()
+		hl_lbl.text = "Колір фар:"
+		hl_lbl.add_theme_font_size_override("font_size", 12)
+		hl_lbl.add_theme_color_override("font_color", BeamNG.TEXT_MUTED)
+		content_vbox.add_child(hl_lbl)
+		var hl_grid: GridContainer = GridContainer.new()
+		hl_grid.columns = 3
+		hl_grid.add_theme_constant_override("h_separation", 5)
+		hl_grid.add_theme_constant_override("v_separation", 5)
+		var cur_hl: int = int(specs.get("headlight_idx", 0))
+		for hi: int in range(GameData.HEADLIGHT_PRESETS.size()):
+			var hd: Dictionary = GameData.HEADLIGHT_PRESETS[hi] as Dictionary
+			var hc: Color = hd["color"] as Color
+			var hb: Button = Button.new()
+			hb.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+			hb.custom_minimum_size = Vector2(0.0, 32.0)
+			hb.add_theme_font_size_override("font_size", 12)
+			hb.text = ("✓ " if cur_hl == hi else "") + str(hd["name"])
+			BeamNG.style_btn(hb, Color(hc.r * 0.35 + 0.07, hc.g * 0.35 + 0.07, hc.b * 0.35 + 0.08, 0.92), BeamNG.ORANGE if cur_hl == hi else BeamNG.BORDER_SUBTLE, 4)
+			hb.pressed.connect(_on_set_styling_opt.bind("headlight_idx", hi))
+			hl_grid.add_child(hb)
+		content_vbox.add_child(hl_grid)
+
+		var cal_lbl: Label = Label.new()
+		cal_lbl.text = "Колір гальмівних супортів:"
+		cal_lbl.add_theme_font_size_override("font_size", 12)
+		cal_lbl.add_theme_color_override("font_color", BeamNG.TEXT_MUTED)
+		content_vbox.add_child(cal_lbl)
+		var cal_grid: GridContainer = GridContainer.new()
+		cal_grid.columns = 3
+		cal_grid.add_theme_constant_override("h_separation", 5)
+		cal_grid.add_theme_constant_override("v_separation", 5)
+		var cur_cal: int = int(specs.get("caliper_idx", 0))
+		for ci: int in range(GameData.CALIPER_PRESETS.size()):
+			var cd_p: Dictionary = GameData.CALIPER_PRESETS[ci] as Dictionary
+			var cc: Color = cd_p["color"] as Color
+			var cb: Button = Button.new()
+			cb.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+			cb.custom_minimum_size = Vector2(0.0, 32.0)
+			cb.add_theme_font_size_override("font_size", 12)
+			cb.text = ("✓ " if cur_cal == ci else "") + str(cd_p["name"])
+			BeamNG.style_btn(cb, Color(cc.r * 0.42 + 0.06, cc.g * 0.42 + 0.06, cc.b * 0.42 + 0.07, 0.92), BeamNG.ORANGE if cur_cal == ci else BeamNG.BORDER_SUBTLE, 4)
+			cb.pressed.connect(_on_set_styling_opt.bind("caliper_idx", ci))
+			cal_grid.add_child(cb)
+		content_vbox.add_child(cal_grid)
+
+		var neon_lbl: Label = Label.new()
+		neon_lbl.text = "Неон під днищем (яскраво вночі):"
+		neon_lbl.add_theme_font_size_override("font_size", 12)
+		neon_lbl.add_theme_color_override("font_color", BeamNG.TEXT_MUTED)
+		content_vbox.add_child(neon_lbl)
+		var n_grid: GridContainer = GridContainer.new()
+		n_grid.columns = 3
+		n_grid.add_theme_constant_override("h_separation", 5)
+		n_grid.add_theme_constant_override("v_separation", 5)
+		var cur_neon: int = int(specs.get("neon_idx", 0))
+		for ni: int in range(GameData.NEON_PRESETS.size()):
+			var nd: Dictionary = GameData.NEON_PRESETS[ni] as Dictionary
+			var nc: Color = nd["color"] as Color
+			var nb: Button = Button.new()
+			nb.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+			nb.custom_minimum_size = Vector2(0.0, 32.0)
+			nb.add_theme_font_size_override("font_size", 12)
+			nb.text = ("✓ " if cur_neon == ni else "") + str(nd["name"])
+			var nbg: Color = BeamNG.BG_BTN if ni == 0 else Color(nc.r * 0.36 + 0.06, nc.g * 0.36 + 0.06, nc.b * 0.36 + 0.08, 0.92)
+			BeamNG.style_btn(nb, nbg, BeamNG.ORANGE if cur_neon == ni else BeamNG.BORDER_SUBTLE, 4)
+			nb.pressed.connect(_on_set_styling_opt.bind("neon_idx", ni))
+			n_grid.add_child(nb)
+		content_vbox.add_child(n_grid)
+
+		# 3. Диски, Кліренс, Розвал
+		_add_section_header("ДИСКИ, КОЙЛОВЕРИ ТА РОЗВАЛ")
+		var r_grid: GridContainer = GridContainer.new()
+		r_grid.columns = 3
+		r_grid.add_theme_constant_override("h_separation", 5)
+		r_grid.add_theme_constant_override("v_separation", 5)
+		var cur_rim: int = int(specs.get("rim_style", 0))
+		for rv: Variant in GameData.RIM_STYLES:
+			var rd: Dictionary = rv as Dictionary
+			var rid: int = int(rd["id"])
+			var rb: Button = Button.new()
+			rb.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+			rb.custom_minimum_size = Vector2(0.0, 34.0)
+			rb.add_theme_font_size_override("font_size", 12)
+			rb.text = str(rd["name"])
+			if cur_rim == rid:
+				BeamNG.style_btn_active(rb, BeamNG.ORANGE, 4)
+			else:
+				BeamNG.style_btn(rb, BeamNG.BG_BTN, BeamNG.BORDER_SUBTLE, 4)
+			rb.pressed.connect(_on_set_styling_opt.bind("rim_style", rid))
+			r_grid.add_child(rb)
+		content_vbox.add_child(r_grid)
+
+		var rh_mm: float = float(specs.get("ride_height", 0.0)) * 1000.0
+		var rh_lbl: Label = Label.new()
+		rh_lbl.text = "Кліренс (койловери): %+d мм" % int(round(rh_mm))
+		rh_lbl.add_theme_font_size_override("font_size", 13)
+		content_vbox.add_child(rh_lbl)
+		var rh_sl: HSlider = HSlider.new()
+		rh_sl.min_value = -55.0
+		rh_sl.max_value = 45.0
+		rh_sl.step = 5.0
+		rh_sl.value = rh_mm
+		UIHelpers.style_mobile_slider(rh_sl)
+		rh_sl.value_changed.connect(_on_ride_height_changed.bind(rh_lbl))
+		content_vbox.add_child(rh_sl)
+
+		var cam_deg: float = float(specs.get("camber_deg", 0.0))
+		var cm_lbl: Label = Label.new()
+		cm_lbl.text = "Розвал коліс (Camber): %.1f°" % cam_deg
+		cm_lbl.add_theme_font_size_override("font_size", 13)
+		content_vbox.add_child(cm_lbl)
+		var cm_sl: HSlider = HSlider.new()
+		cm_sl.min_value = -10.0
+		cm_sl.max_value = 2.0
+		cm_sl.step = 0.5
+		cm_sl.value = cam_deg
+		UIHelpers.style_mobile_slider(cm_sl)
+		cm_sl.value_changed.connect(_on_camber_changed.bind(cm_lbl))
+		content_vbox.add_child(cm_sl)
+
+		# 4. Навісні деталі по AABB
+		_add_section_header("ОБВІС ТА ДРАГ-ДЕТАЛІ (AABB)")
+		var sp_grid: GridContainer = GridContainer.new()
+		sp_grid.columns = 3
+		sp_grid.add_theme_constant_override("h_separation", 5)
+		sp_grid.add_theme_constant_override("v_separation", 5)
+		var cur_sp: int = int(specs.get("spoiler_style", 0))
+		for sv: Variant in GameData.SPOILER_STYLES:
+			var sd: Dictionary = sv as Dictionary
+			var sid: int = int(sd["id"])
+			var sb: Button = Button.new()
+			sb.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+			sb.custom_minimum_size = Vector2(0.0, 34.0)
+			sb.add_theme_font_size_override("font_size", 12)
+			sb.text = str(sd["name"])
+			if cur_sp == sid:
+				BeamNG.style_btn_active(sb, BeamNG.ORANGE, 4)
+			else:
+				BeamNG.style_btn(sb, BeamNG.BG_BTN, BeamNG.BORDER_SUBTLE, 4)
+			sb.pressed.connect(_on_set_styling_opt.bind("spoiler_style", sid))
+			sp_grid.add_child(sb)
+		content_vbox.add_child(sp_grid)
+
+		var sc_info: Label = Label.new()
+		var has_sc_hood: bool = bool(specs.get("hood_charger", false))
+		sc_info.text = "Чарджер з капота: АКТИВНИЙ (встановлено Компресор)" if has_sc_hood else "Чарджер з капота: з'явиться автоматично з Компресором"
+		sc_info.add_theme_font_size_override("font_size", 12)
+		sc_info.add_theme_color_override("font_color", BeamNG.GREEN if has_sc_hood else BeamNG.TEXT_MUTED)
+		content_vbox.add_child(sc_info)
+
+		var toggles: Array[Dictionary] = [
+			{"key": "hood_exit", "title": "Вихлоп у капот (Hood Exit)", "desc": "Вогонь та іскри з капота при 2-Step і перемиканнях"},
+			{"key": "wheelie_bar_vis", "title": "Вілі-бар (рамка з роликами)", "desc": "Тримає ніс авто на старті 1000+ к.с."},
+			{"key": "parachute_vis", "title": "Гальмівний парашут", "desc": "Розкривається за авто після фінішу на 260+ км/год"}
+		]
+		for tg: Dictionary in toggles:
+			var tkey: String = str(tg["key"])
+			var is_on: bool = bool(specs.get(tkey, false))
+			var tbtn: Button = _make_card_button(str(tg["title"]), str(tg["desc"]), "УВІМК" if is_on else "ВИМК", "equipped" if is_on else "affordable", false)
+			tbtn.pressed.connect(_on_toggle_styling_bool.bind(tkey))
+			content_vbox.add_child(tbtn)
+
+		var rst_s: Button = Button.new()
+		rst_s.custom_minimum_size = Vector2(0.0, 40.0)
+		rst_s.text = "Скинути стайлінг цього авто"
+		BeamNG.style_btn(rst_s, BeamNG.BG_BTN, BeamNG.BORDER_BRIGHT, 5)
+		rst_s.pressed.connect(_on_reset_styling)
+		content_vbox.add_child(rst_s)
 
 	elif active_tab == "cars":
 		for c_var: Variant in GameData.CARS:

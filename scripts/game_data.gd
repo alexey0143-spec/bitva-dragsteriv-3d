@@ -574,7 +574,61 @@ const PAINT_PRESETS: Array = [
 	{"name": "Зелений", "color": Color(0.06, 0.52, 0.22)},
 	{"name": "Фіолет.", "color": Color(0.48, 0.08, 0.72)},
 	{"name": "Білий", "color": Color(0.95, 0.96, 0.98)},
-	{"name": "Чорний", "color": Color(0.06, 0.06, 0.07)}
+	{"name": "Чорний", "color": Color(0.06, 0.06, 0.07)},
+	{"name": "Бірюза", "color": Color(0.05, 0.72, 0.74)},
+	{"name": "Золото", "color": Color(0.88, 0.68, 0.16)}
+]
+
+const PAINT_FINISHES: Array = [
+	{"id": "metallic", "name": "Металік"},
+	{"id": "gloss", "name": "Глянець"},
+	{"id": "matte", "name": "Мат"},
+	{"id": "pearl", "name": "Перламутр"},
+	{"id": "chrome", "name": "Хром"},
+	{"id": "carbon", "name": "Карбон"}
+]
+
+const HEADLIGHT_PRESETS: Array = [
+	{"name": "Ксенон", "color": Color(0.86, 0.95, 1.0)},
+	{"name": "Теплий", "color": Color(1.0, 0.88, 0.62)},
+	{"name": "Жовтий GT", "color": Color(1.0, 0.78, 0.08)},
+	{"name": "Лід-Синій", "color": Color(0.28, 0.68, 1.0)},
+	{"name": "Фіолет.", "color": Color(0.74, 0.30, 1.0)},
+	{"name": "Червоний", "color": Color(1.0, 0.18, 0.14)}
+]
+
+const CALIPER_PRESETS: Array = [
+	{"name": "Червоний", "color": Color(0.86, 0.10, 0.08)},
+	{"name": "Золото", "color": Color(0.90, 0.70, 0.12)},
+	{"name": "Синій", "color": Color(0.10, 0.42, 0.92)},
+	{"name": "Кислотний", "color": Color(0.42, 0.92, 0.10)},
+	{"name": "Помаранч.", "color": Color(1.0, 0.42, 0.04)},
+	{"name": "Чорний", "color": Color(0.10, 0.11, 0.13)}
+]
+
+const NEON_PRESETS: Array = [
+	{"name": "Вимк", "color": Color(0.0, 0.0, 0.0, 0.0)},
+	{"name": "Ціан", "color": Color(0.05, 0.92, 1.0)},
+	{"name": "Помаранч.", "color": Color(1.0, 0.42, 0.04)},
+	{"name": "Фіолет.", "color": Color(0.72, 0.16, 1.0)},
+	{"name": "Зелений", "color": Color(0.14, 0.96, 0.22)},
+	{"name": "Червоний", "color": Color(1.0, 0.10, 0.12)}
+]
+
+const RIM_STYLES: Array = [
+	{"id": 0, "name": "Завод (Сток)"},
+	{"id": 1, "name": "Класика Хром"},
+	{"id": 2, "name": "Спорт 5 спиць"},
+	{"id": 3, "name": "JDM 6 спиць"},
+	{"id": 4, "name": "Драг Weld Star"}
+]
+
+const SPOILER_STYLES: Array = [
+	{"id": 0, "name": "Сток"},
+	{"id": 1, "name": "Немає"},
+	{"id": 2, "name": "Дактейл"},
+	{"id": 3, "name": "GT-крило"},
+	{"id": 4, "name": "Драг-крило"}
 ]
 
 const RACE_DISTANCES: Array = [
