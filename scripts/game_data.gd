@@ -12,13 +12,13 @@ const CARS: Array = [
 		"default_paint": Color(0.76, 0.10, 0.09)
 	},
 	{
-		"id": "vaz_2108", "name": "ВАЗ-2108 Спутник", "tier": 1, "price": 1800, "drivetrain": "FWD",
-		"model": "res://models/cars/car_11_vaz_2108.glb",
+		"id": "vaz_2108", "name": "Mazda MX-5 Miata", "tier": 1, "price": 2200, "drivetrain": "RWD",
+		"model": "res://models/cars/car_11_mazda_mx5.glb",
 		"eng_scale": 0.76, "stock_eng": "res://models/parts/eng_i4_forged.glb",
-		"base_hp": 96.0, "base_disp": 1.5, "base_weight": 945.0, "base_grip": 0.96,
-		"drag_cd": 0.39, "frontal_area": 1.95, "wheelbase": 2.46, "cg_height": 0.53, "wheel_radius": 0.30,
-		"base_redline": 6500.0,
-		"default_paint": Color(0.16, 0.44, 0.68)
+		"base_hp": 140.0, "base_disp": 1.8, "base_weight": 1050.0, "base_grip": 1.04,
+		"drag_cd": 0.34, "frontal_area": 1.78, "wheelbase": 2.27, "cg_height": 0.45, "wheel_radius": 0.295,
+		"base_redline": 7200.0,
+		"default_paint": Color(0.86, 0.12, 0.10)
 	},
 	{
 		"id": "vw_golf_gti", "name": "VW Golf GTI Mk2", "tier": 1, "price": 2900, "drivetrain": "FWD",
@@ -173,13 +173,13 @@ const CARS: Array = [
 		"default_paint": Color(0.34, 0.84, 0.10)
 	},
 	{
-		"id": "bugatti_chiron", "name": "Bugatti Chiron SS", "tier": 5, "price": 320000, "drivetrain": "AWD",
-		"model": "res://models/cars/car_22_bugatti_chiron.glb",
-		"eng_scale": 0.88, "stock_eng": "res://models/parts/eng_v8_top_fuel.glb",
-		"base_hp": 1500.0, "base_disp": 8.0, "base_weight": 1940.0, "base_grip": 1.82,
-		"drag_cd": 0.25, "frontal_area": 2.06, "wheelbase": 2.71, "cg_height": 0.44, "wheel_radius": 0.36,
-		"base_redline": 6900.0,
-		"default_paint": Color(0.05, 0.22, 0.68)
+		"id": "bugatti_chiron", "name": "Koenigsegg Jesko Absolut", "tier": 5, "price": 360000, "drivetrain": "RWD",
+		"model": "res://models/cars/car_22_koenigsegg_jesko.glb",
+		"eng_scale": 0.86, "stock_eng": "res://models/parts/eng_v8_hemi.glb",
+		"base_hp": 1600.0, "base_disp": 5.0, "base_weight": 1320.0, "base_grip": 1.88,
+		"drag_cd": 0.24, "frontal_area": 1.88, "wheelbase": 2.70, "cg_height": 0.41, "wheel_radius": 0.355,
+		"base_redline": 8500.0,
+		"default_paint": Color(0.76, 0.79, 0.84)
 	},
 	{
 		"id": "top_fuel", "name": "Top Fuel Dragster", "tier": 5, "price": 480000, "drivetrain": "RWD",
