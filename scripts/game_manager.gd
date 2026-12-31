@@ -23,6 +23,7 @@ var show_fps: bool = false
 var freeroam_gearbox: String = "auto"
 var selected_circuit_track: String = "circuit_ring"
 var circuit_return_scene: String = "res://scenes/main_menu.tscn"
+var circuit_best_times: Dictionary = {}
 var sound_enabled: bool = true
 var sound_volume: float = 0.80
 
@@ -583,7 +584,8 @@ func save_game() -> void:
 		"active_tournament_id": active_tournament_id,
 		"tournament_round": tournament_round,
 		"tournament_fee_paid": tournament_fee_paid,
-		"car_configs": car_configs
+		"car_configs": car_configs,
+		"circuit_best_times": circuit_best_times
 	}
 	var f: FileAccess = FileAccess.open(SAVE_PATH, FileAccess.WRITE)
 	if f != null:
@@ -612,6 +614,8 @@ func load_game() -> void:
 		tournament_fee_paid = bool(pdict.get("tournament_fee_paid", false))
 		if pdict.get("car_configs") is Dictionary:
 			car_configs = pdict["car_configs"] as Dictionary
+		if pdict.get("circuit_best_times") is Dictionary:
+			circuit_best_times = pdict["circuit_best_times"] as Dictionary
 		for cid_key: Variant in car_configs.keys():
 			_ensure_car_config(str(cid_key))
 		_ensure_car_config(current_car_id)
@@ -763,7 +767,7 @@ func load_settings() -> void:
 			_fps_label.visible = show_fps
 		SoundManager.apply_settings(sound_enabled, sound_volume)
 
-func get_circuit_reward(place: int) -> int:
+func get_circuit_reward(place: int, reward_mult: float = 1.0) -> int:
 	if place < 1 or place > 3:
 		return 0
 	var cd: Dictionary = get_current_car_data()
@@ -771,5 +775,18 @@ func get_circuit_reward(place: int) -> int:
 	var base_table: Array = [400.0, 850.0, 1600.0, 2800.0, 4500.0]
 	var base: float = float(base_table[tier - 1])
 	var place_mult: float = 1.0 if place == 1 else (0.60 if place == 2 else 0.35)
-	return int(roundf((base * place_mult) / 10.0)) * 10
+	return int(roundf((base * place_mult * maxf(0.5, reward_mult)) / 10.0)) * 10
+
+func get_circuit_best_time(track_id: String) -> float:
+	return float(circuit_best_times.get(track_id, 0.0))
+
+func record_circuit_best_time(track_id: String, t: float) -> bool:
+	if t <= 0.1:
+		return false
+	var prev: float = float(circuit_best_times.get(track_id, 0.0))
+	if prev <= 0.0 or t < prev:
+		circuit_best_times[track_id] = t
+		save_game()
+		return true
+	return false
 
