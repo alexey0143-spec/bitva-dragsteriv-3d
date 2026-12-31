@@ -653,7 +653,9 @@ const TOURNAMENTS: Array = [
 	{"id": "pro_street_800", "name": "Клас Pro Street (600 – 800 к.с.)", "min_hp": 600, "max_hp": 800, "entry_fee": 3800, "rounds": 3, "prize": 17000, "bot_hp_mult": 1.01},
 	{"id": "outlaw_1000", "name": "Клас Outlaw (800 – 1000 к.с.)", "min_hp": 800, "max_hp": 1000, "entry_fee": 6200, "rounds": 4, "prize": 28000, "bot_hp_mult": 1.02},
 	{"id": "promod_2000", "name": "Клас Pro Mod (1000 – 2000 к.с.)", "min_hp": 1000, "max_hp": 2000, "entry_fee": 11000, "rounds": 4, "prize": 50000, "bot_hp_mult": 1.03},
-	{"id": "top_fuel_unlim", "name": "Клас Top Fuel (від 1800 к.с.)", "min_hp": 1800, "max_hp": 99999, "entry_fee": 20000, "rounds": 4, "prize": 90000, "bot_hp_mult": 1.04}
+	{"id": "top_fuel_unlim", "name": "Клас Top Fuel (від 1800 к.с.)", "min_hp": 1800, "max_hp": 99999, "entry_fee": 20000, "rounds": 4, "prize": 90000, "bot_hp_mult": 1.04},
+	{"id": "circuit_cup", "name": "Кубок Перегонів (4 етапи)", "min_hp": 0, "max_hp": 99999, "entry_fee": 600, "rounds": 4, "prize": 5500, "bot_hp_mult": 0.98, "mode": "circuit", "tracks": ["port_docks", "touge_pass", "night_autobahn", "sunset_canyon"]},
+	{"id": "circuit_pro", "name": "Чемпіонат Тоге & Каньйон (4 етапи)", "min_hp": 350, "max_hp": 99999, "entry_fee": 2500, "rounds": 4, "prize": 18500, "bot_hp_mult": 1.04, "mode": "circuit", "tracks": ["touge_pass", "port_docks", "sunset_canyon", "night_autobahn"]}
 ]
 
 static func format_distance_label(dist_m: float) -> String:

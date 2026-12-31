@@ -538,7 +538,16 @@ func _on_start_race() -> void:
 	if not GameManager.start_selected_tournament():
 		_refresh_all(false)
 		return
-	get_tree().change_scene_to_file("res://scenes/race_3d.tscn")
+	var td: Dictionary = GameManager.get_selected_tournament()
+	if str(td.get("mode", "drag")) == "circuit":
+		var trks: Array = td.get("tracks", ["circuit_ring"]) as Array
+		if not trks.is_empty():
+			var idx: int = clampi(GameManager.tournament_round - 1, 0, trks.size() - 1)
+			GameManager.selected_circuit_track = str(trks[idx])
+		GameManager.circuit_return_scene = "res://scenes/garage_3d.tscn"
+		get_tree().change_scene_to_file.call_deferred("res://scenes/circuit_race_3d.tscn")
+		return
+	get_tree().change_scene_to_file.call_deferred("res://scenes/race_3d.tscn")
 
 func _build_category_buttons() -> void:
 	for c: Node in sub_bar.get_children():

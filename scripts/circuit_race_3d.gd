@@ -18,6 +18,7 @@ const CIRCUIT_TRACKS: Array = [
 		"laps": 2,
 		"road_w": 16.0,
 		"theme": "day",
+		"reward_mult": 1.0,
 		"points": [
 			Vector2(0.0, 0.0), Vector2(0.0, 130.0), Vector2(35.0, 225.0),
 			Vector2(125.0, 265.0), Vector2(215.0, 220.0), Vector2(235.0, 120.0),
@@ -33,6 +34,7 @@ const CIRCUIT_TRACKS: Array = [
 		"laps": 1,
 		"road_w": 15.0,
 		"theme": "night",
+		"reward_mult": 1.15,
 		"points": [
 			Vector2(0.0, 0.0), Vector2(0.0, 140.0), Vector2(45.0, 250.0),
 			Vector2(130.0, 320.0), Vector2(95.0, 440.0), Vector2(15.0, 530.0),
@@ -44,16 +46,84 @@ const CIRCUIT_TRACKS: Array = [
 	{
 		"id": "desert_circuit",
 		"name": "Пустельне кільце",
-		"desc": "2 кола • швидкісний каньйон",
+		"desc": "2 кола • швидкісна пустеля",
 		"is_loop": true,
 		"laps": 2,
 		"road_w": 17.5,
 		"theme": "desert",
+		"reward_mult": 1.10,
 		"points": [
 			Vector2(0.0, 0.0), Vector2(0.0, 160.0), Vector2(-70.0, 275.0),
 			Vector2(-190.0, 305.0), Vector2(-280.0, 210.0), Vector2(-260.0, 80.0),
 			Vector2(-165.0, -10.0), Vector2(-225.0, -125.0), Vector2(-150.0, -215.0),
 			Vector2(-35.0, -175.0), Vector2(0.0, -85.0)
+		]
+	},
+	{
+		"id": "touge_pass",
+		"name": "Гірський серпантин (Тоге)",
+		"desc": "Спринт • нічні шпильки, вирішує зачіп і притиск",
+		"is_loop": false,
+		"laps": 1,
+		"road_w": 13.5,
+		"theme": "touge",
+		"reward_mult": 1.35,
+		"points": [
+			Vector2(0.0, 0.0), Vector2(0.0, 115.0), Vector2(95.0, 185.0),
+			Vector2(165.0, 140.0), Vector2(120.0, 265.0), Vector2(10.0, 325.0),
+			Vector2(-95.0, 365.0), Vector2(-120.0, 465.0), Vector2(15.0, 520.0),
+			Vector2(130.0, 565.0), Vector2(155.0, 675.0), Vector2(30.0, 745.0),
+			Vector2(-85.0, 825.0), Vector2(-55.0, 945.0), Vector2(65.0, 1020.0),
+			Vector2(145.0, 1135.0)
+		]
+	},
+	{
+		"id": "port_docks",
+		"name": "Портові доки",
+		"desc": "2 кола • 90° повороти серед контейнерів і кранів",
+		"is_loop": true,
+		"laps": 2,
+		"road_w": 15.0,
+		"theme": "docks",
+		"reward_mult": 1.25,
+		"points": [
+			Vector2(0.0, 0.0), Vector2(0.0, 120.0), Vector2(10.0, 195.0),
+			Vector2(95.0, 205.0), Vector2(185.0, 200.0), Vector2(195.0, 115.0),
+			Vector2(115.0, 105.0), Vector2(105.0, 15.0), Vector2(195.0, 5.0),
+			Vector2(205.0, -95.0), Vector2(120.0, -110.0), Vector2(15.0, -105.0),
+			Vector2(0.0, -55.0)
+		]
+	},
+	{
+		"id": "night_autobahn",
+		"name": "Швидкісний автобан",
+		"desc": "Спринт • широка нічна траса, максималка та сліпстрім",
+		"is_loop": false,
+		"laps": 1,
+		"road_w": 19.5,
+		"theme": "autobahn",
+		"reward_mult": 1.30,
+		"points": [
+			Vector2(0.0, 0.0), Vector2(0.0, 230.0), Vector2(35.0, 470.0),
+			Vector2(125.0, 700.0), Vector2(185.0, 950.0), Vector2(155.0, 1210.0),
+			Vector2(55.0, 1460.0), Vector2(-65.0, 1710.0), Vector2(-115.0, 1970.0),
+			Vector2(-45.0, 2230.0), Vector2(65.0, 2480.0)
+		]
+	},
+	{
+		"id": "sunset_canyon",
+		"name": "Пустельний каньйон",
+		"desc": "2 кола • захід сонця, стіни каньйону та S-зв'язки",
+		"is_loop": true,
+		"laps": 2,
+		"road_w": 16.5,
+		"theme": "canyon",
+		"reward_mult": 1.40,
+		"points": [
+			Vector2(0.0, 0.0), Vector2(0.0, 145.0), Vector2(75.0, 255.0),
+			Vector2(185.0, 315.0), Vector2(285.0, 240.0), Vector2(230.0, 130.0),
+			Vector2(305.0, 20.0), Vector2(265.0, -110.0), Vector2(150.0, -175.0),
+			Vector2(65.0, -115.0), Vector2(0.0, -65.0)
 		]
 	}
 ]
@@ -230,7 +300,8 @@ func _load_player_specs() -> void:
 	p_nos_max_t = maxf(0.0, float(p_specs.get("nos_time", 0.0)))
 	p_nos_left = p_nos_max_t
 	car_mesh.build_car(p_specs)
-	car_mesh.set_night_headlights(str(track_cfg.get("theme", "day")) == "night", true)
+	var th: String = str(track_cfg.get("theme", "day"))
+	car_mesh.set_night_headlights(th == "night" or th == "touge" or th == "autobahn", true)
 	SoundManager.start_vehicle_audio(SoundManager.detect_engine_profile(p_specs), SoundManager.detect_boost_type(p_specs))
 
 func _exit_tree() -> void:
@@ -302,15 +373,18 @@ func _build_spline() -> void:
 
 func _make_road_tex(theme: String) -> ImageTexture:
 	var img: Image = Image.create(64, 64, false, Image.FORMAT_RGB8)
-	var base: Color = Color(0.11, 0.12, 0.14) if theme == "night" else (Color(0.24, 0.22, 0.20) if theme == "desert" else Color(0.17, 0.18, 0.20))
+	var is_dark: bool = (theme == "night" or theme == "touge" or theme == "autobahn")
+	var base: Color = Color(0.10, 0.11, 0.13) if is_dark else (Color(0.24, 0.21, 0.19) if (theme == "desert" or theme == "canyon") else (Color(0.21, 0.22, 0.24) if theme == "docks" else Color(0.17, 0.18, 0.20)))
 	for y: int in range(64):
 		for x: int in range(64):
 			var n: float = float((x * 37 + y * 91) % 19) / 19.0 * 0.035 - 0.017
 			var c: Color = Color(clampf(base.r + n, 0.0, 1.0), clampf(base.g + n, 0.0, 1.0), clampf(base.b + n, 0.0, 1.0))
 			if x <= 2 or x >= 61:
 				c = Color(0.92, 0.92, 0.94)
+			elif theme == "autobahn" and (absf(float(x) - 21.0) < 1.1 or absf(float(x) - 42.0) < 1.1) and (y % 16) < 8:
+				c = Color(0.90, 0.92, 0.96)
 			elif absf(float(x) - 31.5) < 1.2 and (y % 16) < 9:
-				c = Color(0.95, 0.78, 0.18) if theme != "day" else Color(0.86, 0.88, 0.90)
+				c = Color(0.95, 0.78, 0.18) if (theme != "day" and theme != "autobahn") else Color(0.86, 0.88, 0.90)
 			img.set_pixel(x, y, c)
 	return ImageTexture.create_from_image(img)
 
@@ -325,19 +399,39 @@ func _build_track_geometry() -> void:
 	var theme: String = str(track_cfg.get("theme", "day"))
 	_apply_environment(theme)
 
-	# Ground plane with collision
+	# Dynamic ground bounds so long sprints like Autobahn never leave the floor
+	var mn_x: float = 1e9
+	var mx_x: float = -1e9
+	var mn_z: float = 1e9
+	var mx_z: float = -1e9
+	for sp: Vector3 in spline_pts:
+		mn_x = minf(mn_x, sp.x)
+		mx_x = maxf(mx_x, sp.x)
+		mn_z = minf(mn_z, sp.z)
+		mx_z = maxf(mx_z, sp.z)
+	var gw: float = maxf(1800.0, (mx_x - mn_x) + 1200.0)
+	var gl: float = maxf(2200.0, (mx_z - mn_z) + 1200.0)
 	var g_body: StaticBody3D = StaticBody3D.new()
-	g_body.position = Vector3(0.0, -0.52, 400.0)
+	g_body.position = Vector3((mn_x + mx_x) * 0.5, -0.52, (mn_z + mx_z) * 0.5)
 	var g_col: CollisionShape3D = CollisionShape3D.new()
 	var g_sh: BoxShape3D = BoxShape3D.new()
-	g_sh.size = Vector3(2400.0, 1.0, 2800.0)
+	g_sh.size = Vector3(gw, 1.0, gl)
 	g_col.shape = g_sh
 	g_body.add_child(g_col)
 	var g_mi: MeshInstance3D = MeshInstance3D.new()
 	var g_bm: BoxMesh = BoxMesh.new()
-	g_bm.size = Vector3(2400.0, 1.0, 2800.0)
+	g_bm.size = Vector3(gw, 1.0, gl)
 	var g_mat: StandardMaterial3D = StandardMaterial3D.new()
-	g_mat.albedo_color = Color(0.04, 0.05, 0.08) if theme == "night" else (Color(0.74, 0.58, 0.36) if theme == "desert" else Color(0.15, 0.24, 0.13))
+	if theme == "night" or theme == "touge" or theme == "autobahn":
+		g_mat.albedo_color = Color(0.035, 0.045, 0.07)
+	elif theme == "desert":
+		g_mat.albedo_color = Color(0.74, 0.58, 0.36)
+	elif theme == "canyon":
+		g_mat.albedo_color = Color(0.62, 0.32, 0.18)
+	elif theme == "docks":
+		g_mat.albedo_color = Color(0.24, 0.26, 0.28)
+	else:
+		g_mat.albedo_color = Color(0.15, 0.24, 0.13)
 	g_mat.roughness = 0.96
 	g_mi.mesh = g_bm
 	g_mi.material_override = g_mat
@@ -363,10 +457,12 @@ func _build_track_geometry() -> void:
 	var wall_body: StaticBody3D = StaticBody3D.new()
 	track_root.add_child(wall_body)
 
-	var curb_a: Color = Color(0.88, 0.12, 0.12) if theme != "desert" else Color(0.95, 0.72, 0.10)
-	var curb_b: Color = Color(0.95, 0.95, 0.96) if theme != "desert" else Color(0.12, 0.12, 0.14)
+	var yel_curb: bool = (theme == "desert" or theme == "touge" or theme == "canyon")
+	var curb_a: Color = Color(0.95, 0.72, 0.10) if yel_curb else Color(0.88, 0.12, 0.12)
+	var curb_b: Color = Color(0.12, 0.12, 0.14) if yel_curb else Color(0.95, 0.95, 0.96)
 	var prop_xf_a: Array[Transform3D] = []
 	var prop_xf_b: Array[Transform3D] = []
+	var prop_xf_c: Array[Transform3D] = []
 
 	for i: int in range(seg_count):
 		var j: int = (i + 1) % m if is_loop else (i + 1)
@@ -431,11 +527,36 @@ func _build_track_geometry() -> void:
 		if i % 6 == 0:
 			var yaw_p: float = atan2(d0.x, d0.z)
 			var bas_p: Basis = Basis(Vector3.UP, yaw_p)
-			if theme == "night":
+			if theme == "night" or theme == "touge":
 				prop_xf_a.append(Transform3D(bas_p, p0 - r0 * (rail_off + 1.2) + Vector3(0.0, 4.2, 0.0)))
 				prop_xf_a.append(Transform3D(bas_p, p0 + r0 * (rail_off + 1.2) + Vector3(0.0, 4.2, 0.0)))
 				prop_xf_b.append(Transform3D(bas_p, p0 - r0 * (rail_off - 0.5) + Vector3(0.0, 8.3, 0.0)))
 				prop_xf_b.append(Transform3D(bas_p, p0 + r0 * (rail_off - 0.5) + Vector3(0.0, 8.3, 0.0)))
+				if theme == "touge":
+					var ch: float = 1.1 + float(i % 4) * 0.45
+					prop_xf_c.append(Transform3D(bas_p.scaled(Vector3(1.0, ch, 1.0)), p0 - r0 * (rail_off + 14.0) + Vector3(0.0, 7.5 * ch, 0.0)))
+					prop_xf_c.append(Transform3D(bas_p.scaled(Vector3(1.0, ch * 0.85, 1.0)), p0 + r0 * (rail_off + 16.0) + Vector3(0.0, 6.5 * ch, 0.0)))
+			elif theme == "autobahn":
+				prop_xf_a.append(Transform3D(bas_p, p0 - r0 * (rail_off + 1.4) + Vector3(0.0, 4.8, 0.0)))
+				prop_xf_a.append(Transform3D(bas_p, p0 + r0 * (rail_off + 1.4) + Vector3(0.0, 4.8, 0.0)))
+				prop_xf_b.append(Transform3D(bas_p, p0 - r0 * (rail_off - 1.2) + Vector3(0.0, 9.5, 0.0)))
+				prop_xf_b.append(Transform3D(bas_p, p0 + r0 * (rail_off - 1.2) + Vector3(0.0, 9.5, 0.0)))
+				if i % 18 == 0:
+					prop_xf_c.append(Transform3D(bas_p, p0 + Vector3(0.0, 8.8, 0.0)))
+			elif theme == "docks":
+				var side_d: float = -1.0 if ((i / 6) % 2 == 0) else 1.0
+				var c_pos: Vector3 = p0 + r0 * (side_d * (rail_off + 6.5)) + Vector3(0.0, 2.2, 0.0)
+				if (i / 6) % 3 == 0:
+					prop_xf_a.append(Transform3D(bas_p, c_pos))
+					prop_xf_b.append(Transform3D(bas_p, c_pos + Vector3(0.0, 4.4, 0.0)))
+				else:
+					prop_xf_b.append(Transform3D(bas_p, c_pos))
+				if i % 18 == 0:
+					prop_xf_c.append(Transform3D(bas_p, p0 - r0 * (side_d * (rail_off + 16.0)) + Vector3(0.0, 14.0, 0.0)))
+			elif theme == "canyon":
+				var ch_c: float = 1.2 + float(i % 4) * 0.45
+				prop_xf_a.append(Transform3D(bas_p.scaled(Vector3(1.1, ch_c, 1.3)), p0 - r0 * (rail_off + 14.0) + Vector3(0.0, 9.0 * ch_c, 0.0)))
+				prop_xf_a.append(Transform3D(bas_p.scaled(Vector3(1.1, ch_c * 0.9, 1.3)), p0 + r0 * (rail_off + 14.0) + Vector3(0.0, 8.0 * ch_c, 0.0)))
 			elif theme == "desert":
 				var sc: float = 0.8 + float(i % 5) * 0.35
 				prop_xf_a.append(Transform3D(bas_p.scaled(Vector3(sc, sc * 1.2, sc)), p0 + r0 * (rail_off + 18.0) + Vector3(0.0, 4.5 * sc, 0.0)))
@@ -447,8 +568,9 @@ func _build_track_geometry() -> void:
 	road_mi.mesh = st_road.commit()
 	var road_mat: StandardMaterial3D = StandardMaterial3D.new()
 	road_mat.albedo_texture = _make_road_tex(theme)
-	road_mat.roughness = 0.28 if theme == "night" else 0.84
-	road_mat.metallic = 0.14 if theme == "night" else 0.02
+	var glossy_road: bool = (theme == "night" or theme == "touge" or theme == "autobahn")
+	road_mat.roughness = 0.26 if glossy_road else 0.84
+	road_mat.metallic = 0.14 if glossy_road else 0.02
 	road_mi.material_override = road_mat
 	track_root.add_child(road_mi)
 
@@ -472,16 +594,56 @@ func _build_track_geometry() -> void:
 	track_root.add_child(rail_mi)
 
 	# Add MultiMesh props
-	if theme == "night":
+	if theme == "night" or theme == "touge":
 		var pm: StandardMaterial3D = StandardMaterial3D.new()
 		pm.albedo_color = Color(0.18, 0.20, 0.26)
 		var lm: StandardMaterial3D = StandardMaterial3D.new()
-		lm.albedo_color = Color(1.0, 0.74, 0.30)
+		lm.albedo_color = Color(1.0, 0.82, 0.22) if theme == "touge" else Color(1.0, 0.74, 0.30)
 		lm.emission_enabled = true
-		lm.emission = Color(1.0, 0.65, 0.20)
-		lm.emission_energy_multiplier = 3.5
+		lm.emission = Color(1.0, 0.74, 0.14) if theme == "touge" else Color(1.0, 0.65, 0.20)
+		lm.emission_energy_multiplier = 3.8
 		_add_mm_boxes(Vector3(0.24, 8.4, 0.24), pm, prop_xf_a)
 		_add_mm_boxes(Vector3(2.8, 0.24, 0.55), lm, prop_xf_b)
+		if theme == "touge":
+			var cm: StandardMaterial3D = StandardMaterial3D.new()
+			cm.albedo_color = Color(0.08, 0.09, 0.12)
+			cm.roughness = 0.96
+			_add_mm_boxes(Vector3(14.0, 15.0, 18.0), cm, prop_xf_c)
+	elif theme == "autobahn":
+		var pm_a: StandardMaterial3D = StandardMaterial3D.new()
+		pm_a.albedo_color = Color(0.20, 0.22, 0.28)
+		var lm_a: StandardMaterial3D = StandardMaterial3D.new()
+		lm_a.albedo_color = Color(0.76, 0.92, 1.0)
+		lm_a.emission_enabled = true
+		lm_a.emission = Color(0.65, 0.88, 1.0)
+		lm_a.emission_energy_multiplier = 3.8
+		var gm_a: StandardMaterial3D = StandardMaterial3D.new()
+		gm_a.albedo_color = Color(0.14, 0.36, 0.72)
+		gm_a.emission_enabled = true
+		gm_a.emission = Color(0.18, 0.45, 0.88)
+		gm_a.emission_energy_multiplier = 1.4
+		_add_mm_boxes(Vector3(0.28, 9.6, 0.28), pm_a, prop_xf_a)
+		_add_mm_boxes(Vector3(3.6, 0.24, 0.65), lm_a, prop_xf_b)
+		_add_mm_boxes(Vector3(road_w + 4.5, 1.6, 0.6), gm_a, prop_xf_c)
+	elif theme == "docks":
+		var c1: StandardMaterial3D = StandardMaterial3D.new()
+		c1.albedo_color = Color(0.78, 0.22, 0.14)
+		c1.roughness = 0.72
+		var c2: StandardMaterial3D = StandardMaterial3D.new()
+		c2.albedo_color = Color(0.14, 0.42, 0.72)
+		c2.roughness = 0.72
+		var cr: StandardMaterial3D = StandardMaterial3D.new()
+		cr.albedo_color = Color(0.88, 0.56, 0.12)
+		cr.metallic = 0.45
+		cr.roughness = 0.48
+		_add_mm_boxes(Vector3(4.2, 4.2, 12.0), c1, prop_xf_a)
+		_add_mm_boxes(Vector3(4.2, 4.2, 12.0), c2, prop_xf_b)
+		_add_mm_boxes(Vector3(4.5, 28.0, 4.5), cr, prop_xf_c)
+	elif theme == "canyon":
+		var cym: StandardMaterial3D = StandardMaterial3D.new()
+		cym.albedo_color = Color(0.58, 0.26, 0.14)
+		cym.roughness = 0.96
+		_add_mm_boxes(Vector3(16.0, 18.0, 22.0), cym, prop_xf_a)
 	elif theme == "desert":
 		var rm: StandardMaterial3D = StandardMaterial3D.new()
 		rm.albedo_color = Color(0.56, 0.34, 0.20)
@@ -625,17 +787,39 @@ func _apply_environment(theme: String) -> void:
 	env.ambient_light_source = Environment.AMBIENT_SOURCE_SKY
 	env.fog_enabled = true
 
-	if theme == "night":
+	if theme == "night" or theme == "touge" or theme == "autobahn":
 		sky_mat.sky_top_color = Color(0.015, 0.025, 0.065)
-		sky_mat.sky_horizon_color = Color(0.05, 0.08, 0.16)
+		sky_mat.sky_horizon_color = Color(0.07, 0.06, 0.12) if theme == "touge" else Color(0.05, 0.08, 0.16)
 		sky_mat.ground_bottom_color = Color(0.015, 0.02, 0.03)
 		sky_mat.ground_horizon_color = Color(0.04, 0.06, 0.12)
-		env.ambient_light_energy = 0.45
-		env.fog_light_color = Color(0.05, 0.07, 0.14)
-		env.fog_density = 0.0020
-		sun_light.light_color = Color(0.62, 0.76, 1.0)
-		sun_light.light_energy = 0.45
+		env.ambient_light_energy = 0.48
+		env.fog_light_color = Color(0.07, 0.06, 0.11) if theme == "touge" else Color(0.05, 0.07, 0.14)
+		env.fog_density = 0.0024 if theme == "touge" else 0.0016
+		sun_light.light_color = Color(0.88, 0.78, 0.56) if theme == "touge" else Color(0.62, 0.76, 1.0)
+		sun_light.light_energy = 0.48
 		sun_light.rotation_degrees = Vector3(-42.0, 25.0, 0.0)
+	elif theme == "canyon":
+		sky_mat.sky_top_color = Color(0.24, 0.18, 0.36)
+		sky_mat.sky_horizon_color = Color(0.98, 0.48, 0.18)
+		sky_mat.ground_bottom_color = Color(0.32, 0.14, 0.08)
+		sky_mat.ground_horizon_color = Color(0.82, 0.38, 0.16)
+		env.ambient_light_energy = 0.78
+		env.fog_light_color = Color(0.94, 0.48, 0.22)
+		env.fog_density = 0.0018
+		sun_light.light_color = Color(1.0, 0.62, 0.28)
+		sun_light.light_energy = 1.38
+		sun_light.rotation_degrees = Vector3(-16.0, -35.0, 0.0)
+	elif theme == "docks":
+		sky_mat.sky_top_color = Color(0.34, 0.44, 0.56)
+		sky_mat.sky_horizon_color = Color(0.70, 0.76, 0.82)
+		sky_mat.ground_bottom_color = Color(0.16, 0.18, 0.20)
+		sky_mat.ground_horizon_color = Color(0.46, 0.50, 0.54)
+		env.ambient_light_energy = 0.84
+		env.fog_light_color = Color(0.66, 0.72, 0.78)
+		env.fog_density = 0.0014
+		sun_light.light_color = Color(0.96, 0.96, 0.94)
+		sun_light.light_energy = 1.18
+		sun_light.rotation_degrees = Vector3(-44.0, 42.0, 0.0)
 	elif theme == "desert":
 		sky_mat.sky_top_color = Color(0.22, 0.54, 0.86)
 		sky_mat.sky_horizon_color = Color(0.92, 0.80, 0.58)
@@ -683,7 +867,8 @@ func _spawn_bots() -> void:
 	if pool.is_empty():
 		pool = GameData.CARS
 
-	var is_night: bool = str(track_cfg.get("theme", "day")) == "night"
+	var th_b: String = str(track_cfg.get("theme", "day"))
+	var is_night: bool = (th_b == "night" or th_b == "touge" or th_b == "autobahn")
 	var pace_mults: Array[float] = [0.94, 1.00, 1.06]
 	var lane_offs: Array[float] = [-2.8, 2.8, -2.8]
 	var colors: Array[Color] = [Color(0.15, 0.55, 0.95), Color(0.92, 0.18, 0.18), Color(0.18, 0.82, 0.42)]
@@ -1184,6 +1369,9 @@ func _go_back() -> void:
 	get_tree().change_scene_to_file.call_deferred(target)
 
 func _on_retry() -> void:
+	if GameManager.selected_circuit_track != str(track_cfg.get("id", "")):
+		_start_track(GameManager.selected_circuit_track)
+		return
 	_reset_race_state()
 	SoundManager.start_vehicle_audio(SoundManager.detect_engine_profile(p_specs), SoundManager.detect_boost_type(p_specs))
 
@@ -1200,10 +1388,13 @@ func _open_track_popup() -> void:
 			var td: Dictionary = tv as Dictionary
 			var tid: String = str(td["id"])
 			var sel: bool = (tid == str(track_cfg.get("id", "")))
+			var rm: float = float(td.get("reward_mult", 1.0))
+			var best_t: float = GameManager.get_circuit_best_time(tid)
+			var best_s: String = (" • Рекорд: %02d:%05.2f" % [int(best_t / 60.0), fmod(best_t, 60.0)]) if best_t > 0.0 else ""
 			var b: Button = Button.new()
-			b.custom_minimum_size = Vector2(0.0, 56.0)
+			b.custom_minimum_size = Vector2(0.0, 62.0)
 			b.alignment = HORIZONTAL_ALIGNMENT_LEFT
-			b.text = "%s%s\n%s" % [str(td["name"]), "  [ОБРАНО]" if sel else "", str(td["desc"])]
+			b.text = "%s%s  (Приз ×%.2f)\n%s%s" % [str(td["name"]), "  [ОБРАНО]" if sel else "", rm, str(td["desc"]), best_s]
 			if sel:
 				BeamNG.style_btn_active(b, BeamNG.ORANGE, 5)
 			else:
@@ -1400,21 +1591,22 @@ func _step_bots(delta: float) -> void:
 		var target_pt: Vector3 = spline_pts[look_idx] + lr * lane
 
 		var max_curv: float = 0.0
-		for k: int in range(1, 8):
+		for k: int in range(1, 11):
 			var ci: int = (seg + k) % m if is_loop else clampi(seg + k, 0, m - 1)
 			max_curv = maxf(max_curv, spline_curv[ci])
 
 		var desired_spd: float = float(b["max_speed"])
 		if bool(b["finished"]):
 			desired_spd = 12.0
-		elif max_curv > 0.14:
-			var c_fac: float = clampf((max_curv - 0.14) / 0.55, 0.0, 1.0)
-			desired_spd = lerpf(desired_spd, float(b["corner_speed"]), c_fac)
+		elif max_curv > 0.12:
+			var c_fac: float = clampf((max_curv - 0.12) / 0.50, 0.0, 1.0)
+			var hairpin_spd: float = float(b["corner_speed"]) * (0.68 if max_curv > 0.45 else 1.0)
+			desired_spd = lerpf(desired_spd, hairpin_spd, c_fac)
 
 		if b_spd < desired_spd:
 			b_spd = minf(desired_spd, b_spd + float(b["accel"]) * delta)
 		else:
-			b_spd = maxf(desired_spd, b_spd - 26.0 * delta)
+			b_spd = maxf(desired_spd, b_spd - 32.0 * delta)
 		b["speed"] = b_spd
 
 		var to_t: Vector3 = target_pt - bn.position
@@ -1547,17 +1739,44 @@ func _finish_player_race() -> void:
 	p_finish_time = race_time
 	var final_place: int = clampi(finished_count + 1, 1, 4)
 	p_finish_place = final_place
-	var reward: int = GameManager.get_circuit_reward(final_place)
-	if reward > 0:
-		GameManager.money += reward
-		GameManager.save_game()
+	var tid: String = str(track_cfg.get("id", "circuit_ring"))
+	var is_new_rec: bool = GameManager.record_circuit_best_time(tid, p_finish_time)
+	var r_mult: float = float(track_cfg.get("reward_mult", 1.0))
+
+	var td: Dictionary = GameManager.get_selected_tournament()
+	var in_tourney: bool = GameManager.tournament_fee_paid and str(td.get("mode", "drag")) == "circuit"
+	var reward: int = 0
+	var tourney_line: String = ""
+	if in_tourney:
+		var rounds_n: int = clampi(int(td.get("rounds", 4)), 1, 10)
+		if final_place <= 2:
+			if GameManager.tournament_round >= rounds_n:
+				reward = GameManager.complete_tournament_victory()
+				tourney_line = "\nТУРНІР ВИГРАНО! ПРИЗ: +$%d" % reward
+			else:
+				GameManager.advance_tournament_round()
+				var trks: Array = td.get("tracks", []) as Array
+				if not trks.is_empty():
+					var nidx: int = clampi(GameManager.tournament_round - 1, 0, trks.size() - 1)
+					GameManager.selected_circuit_track = str(trks[nidx])
+				tourney_line = "\nЕтап %d/%d пройдено! Тисни ЩЕ РАЗ для наступного." % [GameManager.tournament_round - 1, rounds_n]
+		else:
+			GameManager.forfeit_or_lose_tournament()
+			tourney_line = "\nВИБУВАННЯ З ТУРНІРУ (потрібен топ-2)"
+	else:
+		reward = GameManager.get_circuit_reward(final_place, r_mult)
+		if reward > 0:
+			GameManager.money += reward
+			GameManager.save_game()
+
 	var place_txt: String = "%d МІСЦЕ!" % final_place
 	finish_title.text = "ПЕРЕМОГА! 1 МІСЦЕ!" if final_place == 1 else place_txt
 	var mins: int = int(p_finish_time / 60.0)
 	var secs: float = fmod(p_finish_time, 60.0)
-	var rew_txt: String = ("НАГОРОДА: +$%d" % reward) if reward > 0 else "НАГОРОДА: $0 (потрібен топ-3)"
-	finish_info.text = "Траса: %s\nЧас: %02d:%05.2f\n%s\nБаланс: $%d" % [
-		str(track_cfg["name"]), mins, secs, rew_txt, GameManager.money
+	var rec_s: String = "  ★ НОВИЙ РЕКОРД!" if is_new_rec else ""
+	var rew_txt: String = ("НАГОРОДА: +$%d (×%.2f)" % [reward, r_mult]) if (not in_tourney and reward > 0) else ("" if in_tourney else "НАГОРОДА: $0 (потрібен топ-3)")
+	finish_info.text = "Траса: %s\nЧас: %02d:%05.2f%s\n%s%s\nБаланс: $%d" % [
+		str(track_cfg["name"]), mins, secs, rec_s, rew_txt, tourney_line, GameManager.money
 	]
 	finish_panel.visible = true
 
