@@ -87,6 +87,49 @@ static func compute_local_aabb(root: Node3D) -> AABB:
 		return AABB(Vector3(-0.5, 0.0, -0.5), Vector3.ONE)
 	return result
 
+static func compute_world_aabb(root: Node3D) -> AABB:
+	var result: AABB = AABB()
+	var has_bounds: bool = false
+	var use_global: bool = root.is_inside_tree()
+	var root_xf: Transform3D = root.global_transform if use_global else root.transform
+	var stack: Array = [[root, root_xf]]
+	while stack.size() > 0:
+		var entry: Array = stack.pop_back()
+		var n: Node = entry[0]
+		var xf: Transform3D = entry[1]
+		if n is MeshInstance3D:
+			var mi: MeshInstance3D = n as MeshInstance3D
+			if mi.mesh != null:
+				var m_xf: Transform3D = mi.global_transform if (use_global and mi.is_inside_tree()) else xf
+				var m_aabb: AABB = mi.mesh.get_aabb()
+				var corners: Array = [
+					m_aabb.position,
+					m_aabb.position + Vector3(m_aabb.size.x, 0.0, 0.0),
+					m_aabb.position + Vector3(0.0, m_aabb.size.y, 0.0),
+					m_aabb.position + Vector3(0.0, 0.0, m_aabb.size.z),
+					m_aabb.position + Vector3(m_aabb.size.x, m_aabb.size.y, 0.0),
+					m_aabb.position + Vector3(m_aabb.size.x, 0.0, m_aabb.size.z),
+					m_aabb.position + Vector3(0.0, m_aabb.size.y, m_aabb.size.z),
+					m_aabb.position + m_aabb.size
+				]
+				for ci in range(corners.size()):
+					var pt: Vector3 = m_xf * (corners[ci] as Vector3)
+					if not has_bounds:
+						result = AABB(pt, Vector3.ZERO)
+						has_bounds = true
+					else:
+						result = result.expand(pt)
+		var count: int = n.get_child_count()
+		for i in range(count):
+			var ch: Node = n.get_child(i)
+			if ch is Node3D:
+				var ch3: Node3D = ch as Node3D
+				var next_xf: Transform3D = ch3.global_transform if (use_global and ch3.is_inside_tree()) else (xf * ch3.transform)
+				stack.append([ch3, next_xf])
+	if not has_bounds:
+		return AABB(root.position, Vector3.ZERO)
+	return result
+
 static func _get_cached_aabb(rel_name: String, inst: Node3D) -> AABB:
 	if _aabb_cache.has(rel_name):
 		var v: Variant = _aabb_cache.get(rel_name)
@@ -100,14 +143,15 @@ static func _apply_mobile_flags(node: Node, vis_end: float, cast_shadows: bool) 
 	var stack: Array = [node]
 	while stack.size() > 0:
 		var cur: Node = stack.pop_back()
-		if cur is MeshInstance3D:
-			var mi: MeshInstance3D = cur as MeshInstance3D
+		if cur is GeometryInstance3D:
+			var gi: GeometryInstance3D = cur as GeometryInstance3D
+			gi.gi_mode = GeometryInstance3D.GI_MODE_DISABLED
 			if not cast_shadows:
-				mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+				gi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 			if vis_end > 0.0:
-				mi.visibility_range_end = vis_end
-				mi.visibility_range_end_margin = 0.0
-				mi.visibility_range_fade_mode = GeometryInstance3D.VISIBILITY_RANGE_FADE_DISABLED
+				gi.visibility_range_end = vis_end
+				gi.visibility_range_end_margin = 0.0
+				gi.visibility_range_fade_mode = GeometryInstance3D.VISIBILITY_RANGE_FADE_DISABLED
 		var c: int = cur.get_child_count()
 		for i in range(c):
 			stack.append(cur.get_child(i))
@@ -134,6 +178,7 @@ static func spawn_prop(parent: Node3D, rel_name: String, pos: Vector3, rot_deg: 
 	var ref_dim: float = _axis_extent(box, axis)
 	var s: float = clampf(target_size / ref_dim, 0.0005, 500.0)
 	var center: Vector3 = box.position + box.size * 0.5
+	inner.transform = Transform3D.IDENTITY
 	inner.scale = Vector3(s, s, s)
 	inner.position = Vector3(-center.x * s, -box.position.y * s, -center.z * s)
 	_apply_mobile_flags(inner, vis_end, cast_shadows)
@@ -144,31 +189,9 @@ static func spawn_prop(parent: Node3D, rel_name: String, pos: Vector3, rot_deg: 
 	wrapper.rotation_degrees = rot_deg
 	wrapper.add_child(inner)
 	parent.add_child(wrapper)
-	loaded_count += 1
-	return wrapper
-
-static func spawn_part_centered(parent: Node3D, rel_name: String, pos: Vector3, rot_deg: Vector3 = Vector3.ZERO, target_size: float = 0.5, axis: String = "max", cast_shadows: bool = false, prop_name: String = "") -> Node3D:
-	var scene: PackedScene = load_scene(rel_name)
-	if scene == null:
-		return null
-	var inst_raw: Node = scene.instantiate()
-	if not (inst_raw is Node3D):
-		inst_raw.queue_free()
-		return null
-	var inner: Node3D = inst_raw as Node3D
-	var box: AABB = _get_cached_aabb(rel_name, inner)
-	var ref_dim: float = _axis_extent(box, axis)
-	var s: float = clampf(target_size / ref_dim, 0.0005, 500.0)
-	var center: Vector3 = box.position + box.size * 0.5
-	inner.scale = Vector3(s, s, s)
-	inner.position = Vector3(-center.x * s, -center.y * s, -center.z * s)
-	_apply_mobile_flags(inner, 0.0, cast_shadows)
-	var wrapper: Node3D = Node3D.new()
-	if prop_name != "":
-		wrapper.name = prop_name
-	wrapper.position = pos
-	wrapper.rotation_degrees = rot_deg
-	wrapper.add_child(inner)
-	parent.add_child(wrapper)
+	var wbox: AABB = compute_world_aabb(wrapper)
+	var base_y: float = parent.global_position.y + pos.y if parent.is_inside_tree() else pos.y
+	var min_y: float = wbox.position.y - base_y
+	wrapper.position.y -= min_y
 	loaded_count += 1
 	return wrapper

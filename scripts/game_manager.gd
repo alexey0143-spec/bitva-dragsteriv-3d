@@ -35,7 +35,7 @@ var _save_dirty: bool = false
 var _save_timer: float = 0.0
 
 func _ready() -> void:
-	Engine.max_fps = 60
+	Engine.max_fps = 0
 	OS.low_processor_usage_mode = false
 	_ensure_car_config("vaz_2107")
 	load_game()
@@ -487,6 +487,8 @@ func compile_specs() -> Dictionary:
 		"transbrake": bool(ecu.get("transbrake", false)),
 		"no_lift_shift": bool(gb.get("no_lift_shift", false)),
 		"engine_model": eng_model,
+		"eng_id": str(eng.get("id", "eng_stock")),
+		"chassis_id": str(ch.get("id", "ch_stock")),
 		"pistons_model": str(pis["model"]),
 		"valves_model": str(val["model"]),
 		"block_model": str(blk["model"]),
