@@ -828,9 +828,13 @@ func _on_wing_angle_changed(v: float, lbl: Label) -> void:
 	var tuning: Dictionary = GameManager.get_current_config()["tuning"] as Dictionary
 	GameManager.set_tuning(float(tuning["final_drive"]), float(tuning["tire_psi"]), float(tuning.get("boost_ctrl", 1.0)), v / 15.0)
 	lbl.text = "Кут антикрила: %d°  (Менший опір <-> Більший притиск)" % int(round(v))
+	if car_anchor != null:
+		car_anchor.set_wing_angle(v / 15.0)
 
 func _on_reset_tuning() -> void:
 	GameManager.reset_tuning_to_default()
+	if car_anchor != null:
+		car_anchor.set_wing_angle(0.40)
 	_refresh_all(false)
 
 func _on_set_styling_opt(key: String, val: Variant) -> void:
