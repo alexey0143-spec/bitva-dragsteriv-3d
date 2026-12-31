@@ -1830,6 +1830,31 @@ func _build_aabb_styling_attachments(bb: AABB, model_path: String, specs: Dictio
 		_create_deployable_parachute(pr_root)
 		ch_list.append(pr_root)
 
+	# 9. Деталізовані SimReady вузли (усередині габаритів AABB, без випирання крізь кузов)
+	if not is_tf:
+		var sr_root: Node3D = Node3D.new()
+		sr_root.name = "SimReadyCarParts"
+		_styling_root.add_child(sr_root)
+		var eng_y: float = clampf(bb.position.y + bb.size.y * 0.34, 0.42, hood_y - 0.14)
+		var eng_z: float = clampf(max_z - 0.62, bb.position.z + bb.size.z * 0.60, max_z - 0.38)
+		if btype_s == "turbo" or btype_s == "twin_turbo":
+			SimReadyLoader.spawn_part_centered(sr_root, "part_turbo.glb", Vector3(minf(w * 0.18, 0.28), eng_y + 0.04, eng_z + 0.08), Vector3(0.0, 90.0, 0.0), 0.26, "max", false, "SR_Turbo")
+			SimReadyLoader.spawn_part_centered(sr_root, "part_air_filter.glb", Vector3(minf(w * 0.24, 0.36), eng_y + 0.03, eng_z + 0.20), Vector3(0.0, 0.0, 90.0), 0.18, "max", false, "SR_AirFilter")
+		elif btype_s == "na":
+			SimReadyLoader.spawn_part_centered(sr_root, "part_air_filter_box.glb", Vector3(minf(w * 0.18, 0.28), eng_y + 0.05, eng_z + 0.12), Vector3.ZERO, 0.24, "max", false, "SR_IntakeFilter")
+		SimReadyLoader.spawn_part_centered(sr_root, "part_battery.glb", Vector3(-minf(w * 0.26, 0.38), eng_y - 0.02, eng_z + 0.14), Vector3(0.0, 90.0, 0.0), 0.24, "max", false, "SR_Battery")
+		var nos_m_path: String = str(specs.get("nos_model", ""))
+		if not nos_m_path.is_empty():
+			var nos_z: float = clampf(min_z + 0.55, min_z + 0.36, bb.position.z + bb.size.z * 0.32)
+			var nos_y: float = clampf(bb.position.y + 0.24, 0.34, bb.position.y + bb.size.y * 0.42)
+			SimReadyLoader.spawn_part_centered(sr_root, "part_nos_cylinder.glb", Vector3(0.18, nos_y, nos_z), Vector3(72.0, 0.0, 0.0), 0.42, "y", false, "SR_NosBottle")
+		var cab_z: float = bb.position.z + bb.size.z * 0.44
+		var seat_y: float = bb.position.y + 0.14
+		var seat_h: float = clampf(bb.size.y * 0.56, 0.62, 0.80)
+		var seat_x: float = minf(w * 0.21, 0.34)
+		SimReadyLoader.spawn_prop(sr_root, "part_bucket_seat.glb", Vector3(-seat_x, seat_y, cab_z - 0.08), Vector3(0.0, 0.0, 0.0), seat_h, "y", 0.0, false, "SR_DriverSeat")
+		SimReadyLoader.spawn_part_centered(sr_root, "part_steering_wheel.glb", Vector3(-seat_x, seat_y + seat_h * 0.58, cab_z + 0.34), Vector3(-18.0, 0.0, 0.0), 0.30, "max", false, "SR_SteeringWheel")
+
 func _update_internal_part_visibility(xray_on: bool, highlight_category: String) -> void:
 	var inspecting_internals: bool = xray_on and ENGINE_INTERNAL_CATS.has(highlight_category)
 	for emi: MeshInstance3D in engine_shell_meshes:
