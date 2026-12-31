@@ -686,7 +686,9 @@ func _build_track_geometry() -> void:
 		checkpoint_indices.append(m - 2)
 		checkpoint_meshes.append(null)
 
+	SimReadyLoader.reset_counter()
 	_build_simready_circuit_props(theme, rail_off)
+	GameManager.simready_loaded_count = SimReadyLoader.loaded_count
 
 func _build_simready_circuit_props(theme: String, rail_off: float) -> void:
 	var sr: Node3D = Node3D.new()

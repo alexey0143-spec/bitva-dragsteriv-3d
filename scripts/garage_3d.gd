@@ -55,6 +55,9 @@ var map_buttons: Array[Button] = []
 var specs_widget: BeamNG.GarageSpecsWidget = null
 var tab_styling: Button = null
 var garage_fps_lbl: Label = null
+var dev_panel: PanelContainer = null
+var dev_free_btn: Button = null
+var dev_status_lbl: Label = null
 
 func _ready() -> void:
 	if cam != null:
@@ -408,11 +411,24 @@ func _build_3d_showroom_props() -> void:
 	var fill_light: OmniLight3D = OmniLight3D.new()
 	fill_light.name = "StudioFillLight"
 	fill_light.shadow_enabled = false
-	fill_light.light_color = Color(1.0, 0.91, 0.80)
-	fill_light.light_energy = 0.58
-	fill_light.omni_range = 9.5
-	fill_light.position = Vector3(3.2, 2.1, 3.6)
+	fill_light.light_color = Color(1.0, 0.93, 0.84)
+	fill_light.light_energy = 0.85
+	fill_light.omni_range = 12.0
+	fill_light.position = Vector3(3.2, 2.3, 3.6)
 	studio_root.add_child(fill_light)
+
+	for wl_cfg: Array in [
+		[Vector3(-5.8, 3.5, -4.0), Color(0.95, 0.97, 1.0), 1.45, 14.0],
+		[Vector3(5.8, 3.5, -3.5), Color(1.0, 0.93, 0.84), 1.45, 14.0],
+		[Vector3(0.0, 3.3, -6.2), Color(0.90, 0.95, 1.0), 1.30, 14.0]
+	]:
+		var wl: OmniLight3D = OmniLight3D.new()
+		wl.shadow_enabled = false
+		wl.position = wl_cfg[0] as Vector3
+		wl.light_color = wl_cfg[1] as Color
+		wl.light_energy = float(wl_cfg[2])
+		wl.omni_range = float(wl_cfg[3])
+		studio_root.add_child(wl)
 
 	# ReflectionProbe (UPDATE_ONCE, box_projection, cull_mask = 2 тільки на студійне світло без самовідбиття авто)
 	var probe: ReflectionProbe = ReflectionProbe.new()
@@ -428,21 +444,21 @@ func _build_3d_showroom_props() -> void:
 
 	# Кінематографічне середовище ACES + HDR Bloom
 	var sky_mat: ProceduralSkyMaterial = ProceduralSkyMaterial.new()
-	sky_mat.sky_top_color = Color(0.025, 0.032, 0.048)
-	sky_mat.sky_horizon_color = Color(0.085, 0.105, 0.145)
-	sky_mat.ground_bottom_color = Color(0.018, 0.020, 0.028)
-	sky_mat.ground_horizon_color = Color(0.065, 0.078, 0.105)
+	sky_mat.sky_top_color = Color(0.06, 0.08, 0.11)
+	sky_mat.sky_horizon_color = Color(0.16, 0.19, 0.24)
+	sky_mat.ground_bottom_color = Color(0.04, 0.05, 0.07)
+	sky_mat.ground_horizon_color = Color(0.13, 0.15, 0.19)
 	var sky: Sky = Sky.new()
 	sky.sky_material = sky_mat
 	var env: Environment = Environment.new()
 	env.background_mode = Environment.BG_SKY
 	env.sky = sky
 	env.ambient_light_source = Environment.AMBIENT_SOURCE_SKY
-	env.ambient_light_energy = 0.72
+	env.ambient_light_energy = 1.25
 	env.fog_enabled = true
-	env.fog_light_color = Color(0.05, 0.06, 0.09)
-	env.fog_density = 0.0045
-	GameManager.configure_cinematic_environment(env, key_light, probe, 1.06)
+	env.fog_light_color = Color(0.09, 0.11, 0.15)
+	env.fog_density = 0.0020
+	GameManager.configure_cinematic_environment(env, key_light, probe, 1.12)
 	we.environment = env
 
 	# Легкі порошинки у промені студійного світла (GPUParticles3D, 5-10 частинок)
@@ -477,7 +493,9 @@ func _build_3d_showroom_props() -> void:
 	dust.draw_pass_1 = dqm
 	studio_root.add_child(dust)
 
+	SimReadyLoader.reset_counter()
 	_build_simready_workshop()
+	GameManager.simready_loaded_count = SimReadyLoader.loaded_count
 
 func _build_simready_workshop() -> void:
 	var ws: Node3D = Node3D.new()
@@ -583,6 +601,17 @@ func _apply_static_ui_theme() -> void:
 		garage_fps_lbl.visible = GameManager.show_fps
 		top_hbox.add_child(garage_fps_lbl)
 		top_hbox.move_child(garage_fps_lbl, money_lbl.get_index())
+
+		var dev_btn: Button = Button.new()
+		dev_btn.name = "DevMenuBtn"
+		dev_btn.text = "DEV"
+		dev_btn.custom_minimum_size = Vector2(48.0, 28.0)
+		dev_btn.add_theme_font_size_override("font_size", 12)
+		BeamNG.style_btn(dev_btn, Color(0.18, 0.11, 0.06, 0.92), BeamNG.ORANGE, 4)
+		dev_btn.pressed.connect(_toggle_dev_panel)
+		top_hbox.add_child(dev_btn)
+
+	_build_dev_panel()
 
 	var ui_root: Node = get_node_or_null("UI/Root")
 	if ui_root != null:
@@ -710,6 +739,8 @@ func _is_in_orbit_area(pos: Vector2) -> bool:
 	if top_bar.get_global_rect().has_point(pos):
 		return false
 	if left_bottom.get_global_rect().has_point(pos):
+		return false
+	if dev_panel != null and dev_panel.visible and dev_panel.get_global_rect().has_point(pos):
 		return false
 	return pos.y > 120.0
 
@@ -1107,10 +1138,10 @@ func _rebuild_right_list(specs: Dictionary) -> void:
 			if active_part_cat == "turbo" and not _matches_boost_filter(p):
 				continue
 			var pid: String = str(p["id"])
-			var price: int = int(p["price"])
+			var price: int = 0 if GameManager.free_shop else int(p["price"])
 			var owned: bool = GameManager.is_part_owned(pid)
 			var equipped: bool = (pid == installed_id)
-			var can_buy: bool = GameManager.money >= price
+			var can_buy: bool = GameManager.free_shop or GameManager.money >= price
 
 			var badge: String = "ВСТАНОВЛЕНО" if equipped else ("ПОСТАВИТИ" if owned else "$%d" % price)
 			var kind: String = "equipped" if equipped else ("owned" if owned else ("affordable" if can_buy else "locked"))
@@ -1426,10 +1457,10 @@ func _rebuild_right_list(specs: Dictionary) -> void:
 		for c_var: Variant in GameData.CARS:
 			var c: Dictionary = c_var as Dictionary
 			var cid: String = str(c["id"])
-			var price: int = int(c["price"])
+			var price: int = 0 if GameManager.free_shop else int(c["price"])
 			var owned: bool = GameManager.owned_cars.has(cid)
 			var current: bool = (cid == GameManager.current_car_id)
-			var can_buy: bool = GameManager.money >= price
+			var can_buy: bool = GameManager.free_shop or GameManager.money >= price
 
 			var dt_str: String = str(c.get("drivetrain", "RWD"))
 			var title_s: String = "[Тир %d • %s] %s (%.1fL)" % [int(c["tier"]), dt_str, str(c["name"]), float(c.get("base_disp", 2.0))]
@@ -1466,3 +1497,140 @@ func _rebuild_right_list(specs: Dictionary) -> void:
 			var btn: Button = _make_card_button(str(t["name"]), sub_t, badge_t, kind_t, sel)
 			btn.pressed.connect(_on_select_tourney.bind(tid))
 			content_vbox.add_child(btn)
+
+func _build_dev_panel() -> void:
+	if dev_panel != null:
+		return
+	var ui_root: Control = get_node_or_null("UI/Root") as Control
+	if ui_root == null:
+		return
+	dev_panel = PanelContainer.new()
+	dev_panel.name = "DevCheatPanel"
+	dev_panel.visible = false
+	dev_panel.anchor_left = 0.5
+	dev_panel.anchor_right = 0.5
+	dev_panel.anchor_top = 0.5
+	dev_panel.anchor_bottom = 0.5
+	dev_panel.offset_left = -168.0
+	dev_panel.offset_right = 168.0
+	dev_panel.offset_top = -175.0
+	dev_panel.offset_bottom = 175.0
+	dev_panel.z_index = 40
+	BeamNG.style_panel(dev_panel, Color(0.06, 0.07, 0.09, 0.96), BeamNG.ORANGE, 6)
+	ui_root.add_child(dev_panel)
+
+	var vb: VBoxContainer = VBoxContainer.new()
+	vb.add_theme_constant_override("separation", 6)
+	dev_panel.add_child(vb)
+
+	var hdr: HBoxContainer = HBoxContainer.new()
+	vb.add_child(hdr)
+	var title: Label = Label.new()
+	title.text = "DEV МЕНЮ (ТЕСТ)"
+	title.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	title.add_theme_font_size_override("font_size", 14)
+	title.add_theme_color_override("font_color", BeamNG.ORANGE)
+	hdr.add_child(title)
+	var xbtn: Button = Button.new()
+	xbtn.text = "✕"
+	xbtn.custom_minimum_size = Vector2(30.0, 26.0)
+	BeamNG.style_btn(xbtn, BeamNG.BG_BTN, BeamNG.BORDER_SUBTLE, 4)
+	xbtn.pressed.connect(_toggle_dev_panel)
+	hdr.add_child(xbtn)
+
+	var mrow: HBoxContainer = HBoxContainer.new()
+	mrow.add_theme_constant_override("separation", 6)
+	vb.add_child(mrow)
+	var b100k: Button = Button.new()
+	b100k.text = "+$100,000"
+	b100k.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	b100k.custom_minimum_size = Vector2(0.0, 34.0)
+	BeamNG.style_btn(b100k, BeamNG.BG_BTN, BeamNG.ORANGE, 4)
+	b100k.pressed.connect(_on_dev_money.bind(100000))
+	mrow.add_child(b100k)
+	var b1m: Button = Button.new()
+	b1m.text = "+$1,000,000"
+	b1m.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	b1m.custom_minimum_size = Vector2(0.0, 34.0)
+	BeamNG.style_btn(b1m, BeamNG.BG_BTN, BeamNG.ORANGE, 4)
+	b1m.pressed.connect(_on_dev_money.bind(1000000))
+	mrow.add_child(b1m)
+
+	var bcars: Button = Button.new()
+	bcars.text = "Відкрити всі авто"
+	bcars.custom_minimum_size = Vector2(0.0, 34.0)
+	BeamNG.style_btn(bcars, BeamNG.BG_BTN, BeamNG.BORDER_SUBTLE, 4)
+	bcars.pressed.connect(_on_dev_unlock_cars)
+	vb.add_child(bcars)
+
+	var bmods: Button = Button.new()
+	bmods.text = "Відкрити всі модифікації"
+	bmods.custom_minimum_size = Vector2(0.0, 34.0)
+	BeamNG.style_btn(bmods, BeamNG.BG_BTN, BeamNG.BORDER_SUBTLE, 4)
+	bmods.pressed.connect(_on_dev_unlock_mods)
+	vb.add_child(bmods)
+
+	dev_free_btn = Button.new()
+	dev_free_btn.custom_minimum_size = Vector2(0.0, 34.0)
+	dev_free_btn.pressed.connect(_on_dev_toggle_free_shop)
+	vb.add_child(dev_free_btn)
+
+	var bmax: Button = Button.new()
+	bmax.text = "Макс. тюнінг авто"
+	bmax.custom_minimum_size = Vector2(0.0, 36.0)
+	BeamNG.style_btn_cta(bmax, BeamNG.ORANGE, 4)
+	bmax.pressed.connect(_on_dev_max_tune)
+	vb.add_child(bmax)
+
+	dev_status_lbl = Label.new()
+	dev_status_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	dev_status_lbl.add_theme_font_size_override("font_size", 12)
+	dev_status_lbl.add_theme_color_override("font_color", BeamNG.TEXT_MUTED)
+	vb.add_child(dev_status_lbl)
+	_refresh_dev_panel()
+
+func _refresh_dev_panel() -> void:
+	GameManager.simready_loaded_count = SimReadyLoader.loaded_count
+	if dev_free_btn != null:
+		dev_free_btn.text = "Безкоштовний магазин: " + ("УВІМК" if GameManager.free_shop else "ВИМК")
+		BeamNG.style_btn(dev_free_btn, Color(0.12, 0.24, 0.14, 0.95) if GameManager.free_shop else BeamNG.BG_BTN, BeamNG.ORANGE if GameManager.free_shop else BeamNG.BORDER_SUBTLE, 4)
+	if dev_status_lbl != null:
+		dev_status_lbl.text = "SimReady: завантажено %d моделей" % GameManager.simready_loaded_count
+
+func _toggle_dev_panel() -> void:
+	SoundManager.play_ui_click()
+	if dev_panel != null:
+		dev_panel.visible = not dev_panel.visible
+		if dev_panel.visible:
+			_refresh_dev_panel()
+
+func _on_dev_money(amount: int) -> void:
+	SoundManager.play_purchase()
+	GameManager.dev_add_money(amount)
+	_refresh_all()
+	_refresh_dev_panel()
+
+func _on_dev_unlock_cars() -> void:
+	SoundManager.play_purchase()
+	GameManager.dev_unlock_all_cars()
+	_refresh_all()
+	_refresh_dev_panel()
+
+func _on_dev_unlock_mods() -> void:
+	SoundManager.play_purchase()
+	GameManager.dev_unlock_all_mods_current()
+	_refresh_all()
+	_refresh_dev_panel()
+
+func _on_dev_toggle_free_shop() -> void:
+	SoundManager.play_ui_click()
+	GameManager.free_shop = not GameManager.free_shop
+	_refresh_all()
+	_refresh_dev_panel()
+
+func _on_dev_max_tune() -> void:
+	SoundManager.play_purchase()
+	GameManager.dev_max_tune_current()
+	_rebuild_car()
+	_refresh_all()
+	_refresh_dev_panel()

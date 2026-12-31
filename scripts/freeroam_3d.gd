@@ -364,7 +364,9 @@ func _build_map(map_id: String) -> void:
 			ri += 1
 		_add_mm(map_root, Vector3(22.0, 16.0, 28.0), rkm, rx)
 
+	SimReadyLoader.reset_counter()
 	_build_simready_freeroam_props(map_id)
+	GameManager.simready_loaded_count = SimReadyLoader.loaded_count
 
 func _build_simready_freeroam_props(map_id: String) -> void:
 	var sr: Node3D = Node3D.new()

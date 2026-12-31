@@ -26,6 +26,8 @@ var circuit_return_scene: String = "res://scenes/main_menu.tscn"
 var circuit_best_times: Dictionary = {}
 var sound_enabled: bool = true
 var sound_volume: float = 0.80
+var free_shop: bool = false
+var simready_loaded_count: int = 0
 
 var _fps_layer: CanvasLayer = null
 var _fps_label: Label = null
@@ -162,7 +164,7 @@ func buy_or_equip_part(category: String, part_id: String) -> bool:
 		installed[category] = part_id
 		save_game()
 		return true
-	var price: int = int(part["price"])
+	var price: int = 0 if free_shop else int(part["price"])
 	if money < price:
 		return false
 	money -= price
@@ -178,7 +180,7 @@ func buy_or_select_car(car_id: String) -> bool:
 		save_game()
 		return true
 	var c: Dictionary = GameData.get_car_by_id(car_id)
-	var price: int = int(c["price"])
+	var price: int = 0 if free_shop else int(c["price"])
 	if money < price:
 		return false
 	money -= price
@@ -187,6 +189,54 @@ func buy_or_select_car(car_id: String) -> bool:
 	_ensure_car_config(car_id)
 	save_game()
 	return true
+
+func dev_add_money(amount: int) -> void:
+	money += amount
+	save_game()
+
+func dev_unlock_all_cars() -> void:
+	for c_var: Variant in GameData.CARS:
+		var c: Dictionary = c_var as Dictionary
+		var cid: String = str(c.get("id", ""))
+		if cid != "" and not owned_cars.has(cid):
+			owned_cars.append(cid)
+			_ensure_car_config(cid)
+	save_game()
+
+func dev_unlock_all_mods_current() -> void:
+	var cfg: Dictionary = get_current_config()
+	var owned: Array = cfg["owned_parts"] as Array
+	for cat_var: Variant in GameData.PARTS.keys():
+		var cat: String = str(cat_var)
+		var plist: Array = GameData.PARTS[cat] as Array
+		for p_var: Variant in plist:
+			var p: Dictionary = p_var as Dictionary
+			var pid: String = str(p.get("id", ""))
+			if pid != "" and not owned.has(pid):
+				owned.append(pid)
+	save_game()
+
+func dev_max_tune_current() -> void:
+	var cfg: Dictionary = get_current_config()
+	var owned: Array = cfg["owned_parts"] as Array
+	var installed: Dictionary = cfg["installed"] as Dictionary
+	for cat_var: Variant in GameData.PARTS.keys():
+		var cat: String = str(cat_var)
+		var plist: Array = GameData.PARTS[cat] as Array
+		var best_id: String = ""
+		var best_price: int = -1
+		for p_var: Variant in plist:
+			var p: Dictionary = p_var as Dictionary
+			var pid: String = str(p.get("id", ""))
+			var pr: int = int(p.get("price", 0))
+			if pid != "" and not owned.has(pid):
+				owned.append(pid)
+			if pr >= best_price and pid != "":
+				best_price = pr
+				best_id = pid
+		if best_id != "":
+			installed[cat] = best_id
+	save_game()
 
 func set_paint_index(idx: int) -> void:
 	var cfg: Dictionary = get_current_config()
