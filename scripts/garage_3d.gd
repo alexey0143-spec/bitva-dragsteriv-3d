@@ -307,15 +307,15 @@ func _build_3d_showroom_props() -> void:
 		add_child(key_light)
 
 	key_light.visible = true
-	key_light.light_color = Color(1.0, 0.97, 0.94)
-	key_light.light_energy = 1.10
-	key_light.rotation_degrees = Vector3(-46.0, -34.0, 0.0)
+	key_light.light_color = Color(1.0, 0.98, 0.95)
+	key_light.light_energy = 1.4
+	key_light.rotation_degrees = Vector3(-30.0, 38.0, 0.0)
 
-	# Матова темно-сіра бетонна підлога гаража (без глянцевої білої плями під машиною)
+	# Темна полірована наливна підлога шоуруму + тонкий світний контур подіуму
 	var floor_mat: StandardMaterial3D = StandardMaterial3D.new()
-	floor_mat.albedo_color = Color(0.14, 0.15, 0.16)
-	floor_mat.metallic = 0.0
-	floor_mat.roughness = 0.85
+	floor_mat.albedo_color = Color(0.08, 0.09, 0.11)
+	floor_mat.metallic = 0.15
+	floor_mat.roughness = 0.32
 	floor_mat.roughness_texture = _get_epoxy_rough_tex()
 	floor_mat.uv1_triplanar = true
 	floor_mat.uv1_scale = Vector3(0.28, 0.28, 0.28)
@@ -330,22 +330,39 @@ func _build_3d_showroom_props() -> void:
 	floor_mi.position = Vector3(0.0, -0.05, 0.0)
 	studio_root.add_child(floor_mi)
 
-	# 2 прості темні стіни гаражного боксу на задньому плані (без тіней)
+	var ring_mat: StandardMaterial3D = StandardMaterial3D.new()
+	ring_mat.albedo_color = Color(1.0, 0.48, 0.08)
+	ring_mat.emission_enabled = true
+	ring_mat.emission = Color(1.0, 0.45, 0.06)
+	ring_mat.emission_energy_multiplier = 2.0
+	var ring_mi: MeshInstance3D = MeshInstance3D.new()
+	var ring_torus: TorusMesh = TorusMesh.new()
+	ring_torus.inner_radius = 3.04
+	ring_torus.outer_radius = 3.09
+	ring_torus.rings = 48
+	ring_torus.ring_segments = 8
+	ring_mi.mesh = ring_torus
+	ring_mi.material_override = ring_mat
+	ring_mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	ring_mi.gi_mode = GeometryInstance3D.GI_MODE_DISABLED
+	ring_mi.position = Vector3(0.0, 0.004, 0.0)
+	studio_root.add_child(ring_mi)
+
+	# 2 темні стіни гаражного боксу на задньому плані (без тіней)
 	var wall_mat: StandardMaterial3D = StandardMaterial3D.new()
-	wall_mat.albedo_color = Color(0.11, 0.12, 0.14)
-	wall_mat.metallic = 0.05
-	wall_mat.roughness = 0.88
+	wall_mat.albedo_color = Color(0.09, 0.10, 0.12)
+	wall_mat.metallic = 0.08
+	wall_mat.roughness = 0.85
 
 	var trim_mat: StandardMaterial3D = StandardMaterial3D.new()
-	trim_mat.albedo_color = Color(0.20, 0.21, 0.24)
-	trim_mat.metallic = 0.18
-	trim_mat.roughness = 0.72
+	trim_mat.albedo_color = Color(0.18, 0.19, 0.22)
+	trim_mat.metallic = 0.22
+	trim_mat.roughness = 0.68
 
 	var stripe_mat: StandardMaterial3D = StandardMaterial3D.new()
-	stripe_mat.albedo_color = Color(0.92, 0.40, 0.06)
-	stripe_mat.roughness = 0.55
+	stripe_mat.albedo_color = Color(0.95, 0.42, 0.06)
+	stripe_mat.roughness = 0.50
 
-	# Задня стіна (z = -6.8) та ліва стіна боксу (x = -6.8)
 	_add_studio_box(Vector3(0.0, 2.3, -6.8), Vector3(13.8, 4.6, 0.22), wall_mat)
 	_add_studio_box(Vector3(-6.8, 2.3, 0.0), Vector3(0.22, 4.6, 13.8), wall_mat)
 	_add_studio_box(Vector3(0.0, 0.12, -6.68), Vector3(13.6, 0.24, 0.06), trim_mat)
@@ -353,36 +370,46 @@ func _build_3d_showroom_props() -> void:
 	_add_studio_box(Vector3(0.0, 1.05, -6.68), Vector3(13.5, 0.06, 0.04), stripe_mat)
 	_add_studio_box(Vector3(-6.68, 1.05, 0.0), Vector3(0.04, 0.06, 13.5), stripe_mat)
 
-	# Строго 1 м'який OmniLight3D без тіней (light_energy <= 1.2, omni_range <= 5.0)
-	var fill_light: OmniLight3D = OmniLight3D.new()
-	fill_light.name = "StudioFillLight"
-	fill_light.shadow_enabled = false
-	fill_light.light_color = Color(0.96, 0.97, 1.0)
-	fill_light.light_energy = 1.05
-	fill_light.omni_range = 4.9
-	fill_light.position = Vector3(0.0, 2.5, 0.0)
-	studio_root.add_child(fill_light)
+	# 3-точкове студійне світло: ключове (key_light) + холодне заповнююче (без тіней) + контровий rim ззаду (без тіней)
+	var fill_dir: DirectionalLight3D = DirectionalLight3D.new()
+	fill_dir.name = "StudioFillDir"
+	fill_dir.shadow_enabled = false
+	fill_dir.light_color = Color(0.76, 0.86, 1.0)
+	fill_dir.light_energy = 0.5
+	fill_dir.rotation_degrees = Vector3(-18.0, -125.0, 0.0)
+	studio_root.add_child(fill_dir)
 
-	# Чисте середовище без важких пост-ефектів і без білого засвіту під авто
+	var rim_dir: DirectionalLight3D = DirectionalLight3D.new()
+	rim_dir.name = "StudioRimDir"
+	rim_dir.shadow_enabled = false
+	rim_dir.light_color = Color(0.95, 0.97, 1.0)
+	rim_dir.light_energy = 0.9
+	rim_dir.rotation_degrees = Vector3(-25.0, 160.0, 0.0)
+	studio_root.add_child(rim_dir)
+
+	# Студійне небо зі світлим горизонтом для відблисків на кузові + ACES + легкий Glow
 	var sky_mat: ProceduralSkyMaterial = ProceduralSkyMaterial.new()
-	sky_mat.sky_top_color = Color(0.10, 0.12, 0.16)
-	sky_mat.sky_horizon_color = Color(0.20, 0.23, 0.28)
-	sky_mat.ground_bottom_color = Color(0.08, 0.09, 0.11)
-	sky_mat.ground_horizon_color = Color(0.16, 0.18, 0.22)
+	sky_mat.sky_top_color = Color(0.07, 0.09, 0.13)
+	sky_mat.sky_horizon_color = Color(0.46, 0.52, 0.62)
+	sky_mat.ground_bottom_color = Color(0.04, 0.05, 0.07)
+	sky_mat.ground_horizon_color = Color(0.24, 0.27, 0.33)
 	var sky: Sky = Sky.new()
 	sky.sky_material = sky_mat
 	var env: Environment = Environment.new()
 	env.background_mode = Environment.BG_SKY
 	env.sky = sky
 	env.ambient_light_source = Environment.AMBIENT_SOURCE_SKY
-	env.ambient_light_energy = 1.15
+	env.reflected_light_source = Environment.REFLECTION_SOURCE_SKY
+	env.ambient_light_energy = 0.55
 	env.fog_enabled = false
-	GameManager.configure_cinematic_environment(env, key_light, null, 1.04)
+	GameManager.configure_cinematic_environment(env, key_light, null, 1.05)
+	env.tonemap_mode = Environment.TONE_MAPPER_ACES
+	env.glow_enabled = true
+	env.glow_intensity = 0.35
+	env.glow_bloom = 0.08
 	env.ssao_enabled = false
 	env.ssr_enabled = false
 	env.sdfgi_enabled = false
-	env.glow_intensity = 0.30
-	env.glow_bloom = 0.06
 	we.environment = env
 
 	SimReadyLoader.reset_counter()

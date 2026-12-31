@@ -10,19 +10,28 @@ const WHEELIE_BAR_PATH: String = "res://models/parts/chassis_wheelie_bar.glb"
 const PARACHUTE_PATH: String = "res://models/parts/chassis_parachute.glb"
 
 const ENGINE_INTERNAL_CATS: Array[String] = ["pistons", "valves", "block"]
+const CAR_YAW_OVERRIDES: Dictionary = {}
 
 var car_root: Node3D = null
+var _model_wrapper: Node3D = null
 var body_meshes: Array[MeshInstance3D] = []
 var shell_meshes: Array[MeshInstance3D] = []
+var _all_car_meshes: Array[MeshInstance3D] = []
+var _saved_mat_overrides: Array[Material] = []
+var _saved_cast_shadows: Array[int] = []
 var engine_shell_meshes: Array[MeshInstance3D] = []
 var part_nodes: Dictionary = {}
+var wheel_nodes: Array[Node3D] = []
 var _wheel_pivots: Array[Dictionary] = []
 
 var _xray_mat: StandardMaterial3D
 var _highlight_mat: ShaderMaterial
 var _current_specs: Dictionary = {}
 var _xray_active: bool = false
+var _is_detailed_glb: bool = false
+var _is_fallback_car: bool = false
 var _filler_root: Node3D = null
+var _internal_bay_root: Node3D = null
 var _blob_shadow: MeshInstance3D = null
 var _headlight_root: Node3D = null
 var _headlight_spot: SpotLight3D = null
@@ -63,7 +72,7 @@ static func _get_xray_mat() -> StandardMaterial3D:
 		return _mat_cache["xray_glass"] as StandardMaterial3D
 	var m: StandardMaterial3D = StandardMaterial3D.new()
 	m.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
-	m.albedo_color = Color(0.18, 0.60, 0.95, 0.18)
+	m.albedo_color = Color(0.16, 0.58, 0.95, 0.16)
 	m.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
 	m.cull_mode = BaseMaterial3D.CULL_BACK
 	m.depth_draw_mode = BaseMaterial3D.DEPTH_DRAW_DISABLED
@@ -84,6 +93,114 @@ func _disable_shadows(root_n: Node) -> void:
 		mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 		mi.gi_mode = GeometryInstance3D.GI_MODE_DISABLED
 
+func _collect_valid_meshes(root_n: Node, out: Array[MeshInstance3D]) -> void:
+	if root_n == null:
+		return
+	if root_n is Node3D and not (root_n as Node3D).visible:
+		return
+	if root_n is MeshInstance3D:
+		var mi: MeshInstance3D = root_n as MeshInstance3D
+		if mi.mesh != null and mi.mesh.get_surface_count() > 0:
+			var b: AABB = mi.mesh.get_aabb()
+			if b.size.length() > 0.00001 and is_finite(b.size.x) and is_finite(b.size.y) and is_finite(b.size.z):
+				out.append(mi)
+	for c: Node in root_n.get_children():
+		_collect_valid_meshes(c, out)
+
+func _compute_relative_xf(node: Node3D, ancestor: Node3D) -> Transform3D:
+	var xf: Transform3D = Transform3D.IDENTITY
+	var cur: Node = node
+	while cur != null and cur != ancestor:
+		if cur is Node3D:
+			xf = (cur as Node3D).transform * xf
+		cur = cur.get_parent()
+	return xf
+
+func _compute_meshes_aabb_in(meshes: Array[MeshInstance3D], ancestor: Node3D) -> AABB:
+	var has_any: bool = false
+	var merged: AABB = AABB()
+	var boxes: Array[AABB] = []
+	var diags: Array[float] = []
+	for mi: MeshInstance3D in meshes:
+		if mi == null or not is_instance_valid(mi) or mi.mesh == null:
+			continue
+		var xf: Transform3D = _compute_relative_xf(mi, ancestor)
+		var b: AABB = xf * mi.mesh.get_aabb()
+		var d: float = b.size.length()
+		if d <= 0.00001 or not is_finite(d):
+			continue
+		boxes.append(b)
+		diags.append(d)
+	if boxes.is_empty():
+		return AABB()
+	# Відсікаємо екстремальні викиди (>15x медіани діагоналі), якщо мешів достатньо
+	var max_allowed: float = 1e20
+	if diags.size() >= 6:
+		var sorted_d: Array[float] = diags.duplicate()
+		sorted_d.sort()
+		var med: float = sorted_d[int(sorted_d.size() / 2)]
+		if med > 0.0001:
+			max_allowed = med * 18.0
+	for i: int in range(boxes.size()):
+		if diags[i] > max_allowed:
+			continue
+		if not has_any:
+			merged = boxes[i]
+			has_any = true
+		else:
+			merged = merged.merge(boxes[i])
+	if not has_any:
+		merged = boxes[0]
+		for j: int in range(1, boxes.size()):
+			merged = merged.merge(boxes[j])
+	return merged
+
+func _build_procedural_fallback_body(parent: Node3D, specs: Dictionary) -> void:
+	var pcol: Color = Color(0.82, 0.14, 0.12)
+	if specs.get("paint_color") is Color:
+		pcol = specs["paint_color"] as Color
+	var paint_m: StandardMaterial3D = StandardMaterial3D.new()
+	paint_m.resource_name = "paint_fallback"
+	paint_m.albedo_color = pcol
+	paint_m.metallic = 0.55
+	paint_m.roughness = 0.20
+	paint_m.clearcoat_enabled = true
+	paint_m.clearcoat = 0.90
+	var glass_m: StandardMaterial3D = StandardMaterial3D.new()
+	glass_m.resource_name = "glass_tint"
+	glass_m.albedo_color = Color(0.04, 0.06, 0.09, 0.85)
+	glass_m.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	glass_m.roughness = 0.08
+	glass_m.metallic = 0.25
+	var dark_m: StandardMaterial3D = _get_shared_mat("dark")
+	var is_tf: bool = str(specs.get("car_model", "")).contains("top_fuel")
+	var body_len: float = 6.4 if is_tf else 4.5
+	var body_w: float = 1.45 if is_tf else 1.88
+	var b_node: Node3D = Node3D.new()
+	b_node.name = "BodyShell"
+	parent.add_child(b_node)
+	_add_prim_box(b_node, Vector3(0.0, 0.56, 0.0), Vector3(body_w, 0.52, body_len), paint_m)
+	_add_prim_box(b_node, Vector3(0.0, 1.02, -0.18), Vector3(body_w * 0.78, 0.44, body_len * 0.44), paint_m)
+	_add_prim_box(b_node, Vector3(0.0, 1.02, -0.18), Vector3(body_w * 0.80, 0.34, body_len * 0.40), glass_m)
+	_add_prim_box(b_node, Vector3(0.0, 0.32, body_len * 0.49), Vector3(body_w * 0.96, 0.22, 0.14), dark_m)
+	_add_prim_box(b_node, Vector3(0.0, 0.34, -body_len * 0.49), Vector3(body_w * 0.96, 0.24, 0.14), dark_m)
+	var wx: float = body_w * 0.44
+	var wz_f: float = body_len * 0.31
+	var wz_r: float = -body_len * 0.30
+	var mounts: Array = [
+		["Mount_Wheel_FL", Vector3(wx, 0.33, wz_f)],
+		["Mount_Wheel_FR", Vector3(-wx, 0.33, wz_f)],
+		["Mount_Wheel_RL", Vector3(wx, 0.34, wz_r)],
+		["Mount_Wheel_RR", Vector3(-wx, 0.34, wz_r)],
+		["Mount_Engine", Vector3(0.0, 0.55, body_len * 0.26)]
+	]
+	for mv: Variant in mounts:
+		var md: Array = mv as Array
+		var m_n: Node3D = Node3D.new()
+		m_n.name = str(md[0])
+		m_n.position = md[1] as Vector3
+		parent.add_child(m_n)
+
 func build_car(specs: Dictionary) -> void:
 	var model_path: String = str(specs.get("car_model", "res://models/cars/car_01_vaz_2107.glb"))
 	if car_root != null and is_instance_valid(car_root) and _loaded_model_path == model_path:
@@ -99,8 +216,12 @@ func build_car(specs: Dictionary) -> void:
 		c.queue_free()
 	body_meshes.clear()
 	shell_meshes.clear()
+	_all_car_meshes.clear()
+	_saved_mat_overrides.clear()
+	_saved_cast_shadows.clear()
 	engine_shell_meshes.clear()
 	part_nodes.clear()
+	wheel_nodes.clear()
 	_wheel_pivots.clear()
 	_mounted_parts.clear()
 	_xray_lights.clear()
@@ -111,6 +232,7 @@ func build_car(specs: Dictionary) -> void:
 	_backfire_particles = null
 	_hood_particles = null
 	_styling_root = null
+	_internal_bay_root = null
 	_nos_active = false
 	_backfire_timer = 0.0
 	_parachute_canopy = null
@@ -121,35 +243,99 @@ func build_car(specs: Dictionary) -> void:
 	_headlight_spot = null
 	_cached_stock_wheels = null
 	_cached_static_brakes = null
+	_model_wrapper = null
+	_is_detailed_glb = false
+	_is_fallback_car = false
 	car_root = null
 
-	car_root = _instantiate_glb(model_path)
-	if car_root == null:
-		push_warning("Не вдалося завантажити 3D-модель авто: " + model_path)
-		_loaded_model_path = ""
-		return
+	car_root = Node3D.new()
+	car_root.name = "CarRoot"
 	add_child(car_root)
 
-	var body_node: Node = car_root.find_child("BodyShell", true, false)
-	var glass_node: Node = car_root.find_child("Glass", true, false)
-	var trim_node: Node = car_root.find_child("Trim", true, false)
-	var interior_node: Node = car_root.find_child("Interior", true, false)
-	_cached_stock_wheels = car_root.find_child("Wheels_Stock", true, false) as Node3D
-	_cached_static_brakes = car_root.find_child("Brakes_Static", true, false) as Node3D
+	_model_wrapper = Node3D.new()
+	_model_wrapper.name = "ModelWrapper"
+	car_root.add_child(_model_wrapper)
 
-	_collect_meshes(body_node, body_meshes)
-	_collect_meshes(body_node, shell_meshes)
-	_collect_meshes(glass_node, shell_meshes)
-	_collect_meshes(trim_node, shell_meshes)
-	_disable_shadows(interior_node)
+	var glb_inst: Node3D = _instantiate_glb(model_path)
+	var raw_meshes: Array[MeshInstance3D] = []
+	var raw_bb: AABB = AABB()
+	if glb_inst != null:
+		_model_wrapper.add_child(glb_inst)
+		_collect_valid_meshes(_model_wrapper, raw_meshes)
+		if not raw_meshes.is_empty():
+			raw_bb = _compute_meshes_aabb_in(raw_meshes, _model_wrapper)
 
-	_collect_meshes(body_node, _cached_fx_list)
-	_collect_meshes(interior_node, _cached_fx_list)
-	_collect_meshes(trim_node, _cached_fx_list)
-	_collect_meshes(glass_node, _cached_fx_list)
-	_collect_meshes(_cached_static_brakes, _cached_fx_list)
-	_enhance_materials(_cached_fx_list)
-	_cached_body_bb = _build_filler(body_node, model_path)
+	if glb_inst == null or raw_meshes.is_empty() or raw_bb.size.length() < 0.0001:
+		push_warning("Broken/empty GLB: " + model_path)
+		if glb_inst != null and is_instance_valid(glb_inst):
+			glb_inst.queue_free()
+		_is_fallback_car = true
+		_build_procedural_fallback_body(_model_wrapper, specs)
+		raw_meshes.clear()
+		_collect_valid_meshes(_model_wrapper, raw_meshes)
+		raw_bb = _compute_meshes_aabb_in(raw_meshes, _model_wrapper)
+
+	# Авто-орієнтація: якщо довжина по X > Z (боком), повертаємо на 90° + CAR_YAW_OVERRIDES
+	var car_id: String = str(specs.get("car_id", ""))
+	if raw_bb.size.x > raw_bb.size.z * 1.05:
+		_model_wrapper.rotation_degrees.y += 90.0
+	if CAR_YAW_OVERRIDES.has(car_id):
+		_model_wrapper.rotation_degrees.y += float(CAR_YAW_OVERRIDES[car_id])
+
+	# Авто-масштаб і посадка на підлогу (X=0, Z=0, min_y=0.0)
+	var is_tf: bool = model_path.contains("top_fuel") or car_id == "top_fuel"
+	var body_node: Node = _model_wrapper.find_child("BodyShell", true, false)
+	var is_native_kit: bool = (body_node != null and _model_wrapper.find_child("Mount_Wheel_FL", true, false) != null)
+	var oriented_bb: AABB = _compute_meshes_aabb_in(raw_meshes, car_root)
+	if not is_native_kit and not _is_fallback_car:
+		var target_len: float = 6.5 if is_tf else 4.6
+		var cur_len: float = maxf(oriented_bb.size.z, 0.00001)
+		var sf: float = clampf(target_len / cur_len, 0.00001, 100000.0)
+		_model_wrapper.scale = Vector3(sf, sf, sf)
+	var scaled_bb: AABB = _compute_meshes_aabb_in(raw_meshes, car_root)
+	if not is_native_kit and not _is_fallback_car:
+		var cx: float = scaled_bb.position.x + scaled_bb.size.x * 0.5
+		var cz: float = scaled_bb.position.z + scaled_bb.size.z * 0.5
+		var min_y: float = scaled_bb.position.y
+		_model_wrapper.position -= Vector3(cx, min_y, cz)
+		scaled_bb = _compute_meshes_aabb_in(raw_meshes, car_root)
+
+	_cached_body_bb = scaled_bb if scaled_bb.size.length() > 0.2 else AABB(Vector3(-0.95, 0.0, -2.2), Vector3(1.9, 1.35, 4.4))
+	_is_detailed_glb = (not _is_fallback_car) and (raw_meshes.size() > 3)
+
+	var glass_node: Node = _model_wrapper.find_child("Glass", true, false)
+	var trim_node: Node = _model_wrapper.find_child("Trim", true, false)
+	var interior_node: Node = _model_wrapper.find_child("Interior", true, false)
+	_cached_stock_wheels = _model_wrapper.find_child("Wheels_Stock", true, false) as Node3D
+	_cached_static_brakes = _model_wrapper.find_child("Brakes_Static", true, false) as Node3D
+
+	if body_node != null:
+		_collect_meshes(body_node, body_meshes)
+		_collect_meshes(body_node, shell_meshes)
+		_collect_meshes(glass_node, shell_meshes)
+		_collect_meshes(trim_node, shell_meshes)
+		_disable_shadows(interior_node)
+		_collect_meshes(body_node, _cached_fx_list)
+		_collect_meshes(interior_node, _cached_fx_list)
+		_collect_meshes(trim_node, _cached_fx_list)
+		_collect_meshes(glass_node, _cached_fx_list)
+		_collect_meshes(_cached_static_brakes, _cached_fx_list)
+		_enhance_materials(_cached_fx_list)
+		_cached_body_bb = _build_filler(body_node, model_path)
+	else:
+		# Зовнішня Sketchfab .glb модель: зберігаємо рідні текстури, вимикаємо важкий GI
+		for mi_ext: MeshInstance3D in raw_meshes:
+			mi_ext.gi_mode = GeometryInstance3D.GI_MODE_DISABLED
+
+	# Повний список мешів авто та їхніх оригінальних material_override для чистого X-Ray
+	_all_car_meshes.clear()
+	_saved_mat_overrides.clear()
+	_saved_cast_shadows.clear()
+	_collect_valid_meshes(_model_wrapper, _all_car_meshes)
+	for mi_all: MeshInstance3D in _all_car_meshes:
+		_saved_mat_overrides.append(mi_all.material_override)
+		_saved_cast_shadows.append(int(mi_all.cast_shadow))
+
 	_create_blob_shadow(_cached_body_bb)
 	_create_headlight_beams(_cached_body_bb, model_path)
 	_create_xray_lights(_cached_body_bb)
@@ -163,7 +349,8 @@ func update_styling_live(specs: Dictionary) -> void:
 	if car_root == null or not is_instance_valid(car_root):
 		return
 	_current_specs = specs
-	_apply_material_styling(_cached_fx_list)
+	if not _cached_fx_list.is_empty():
+		_apply_material_styling(_cached_fx_list)
 	var ride_h: float = float(specs.get("ride_height", 0.0))
 	var camber_rad: float = deg_to_rad(float(specs.get("camber_deg", 0.0)))
 	_apply_stance_and_camber(ride_h, camber_rad, _cached_static_brakes)
@@ -172,7 +359,8 @@ func _rebuild_dynamic_mods(specs: Dictionary) -> void:
 	_current_specs = specs
 	var model_path: String = _loaded_model_path
 	var body_bb: AABB = _cached_body_bb
-	_apply_material_styling(_cached_fx_list)
+	if not _cached_fx_list.is_empty():
+		_apply_material_styling(_cached_fx_list)
 
 	# Clear previous dynamic mounted parts
 	for mp: Node3D in _mounted_parts:
@@ -183,6 +371,7 @@ func _rebuild_dynamic_mods(specs: Dictionary) -> void:
 	if _styling_root != null and is_instance_valid(_styling_root):
 		_styling_root.queue_free()
 	_styling_root = null
+	_internal_bay_root = null
 	_gt_wing_pivot = null
 	_parachute_canopy = null
 	_hood_flames.clear()
@@ -256,7 +445,7 @@ func _rebuild_dynamic_mods(specs: Dictionary) -> void:
 			part_nodes["gearbox"] = [m_gb]
 			_mounted_parts.append(m_gb)
 
-	# Only rebuild wheel meshes when rim/tire/drivetrain/caliper actually changes
+	# Колеса: для детального .glb (>3 мешів) використовуємо рідні колеса з півотами, не спавнимо другі поверх!
 	var use_drag_wheels: bool = bool(specs.get("use_drag_wheels", false)) or bool(specs.get("drag_wheels", false))
 	var tire_id: String = str(specs.get("tire_id", "tir_pro" if use_drag_wheels else "tir_street"))
 	var rim_style: int = int(specs.get("rim_style", 0))
@@ -264,26 +453,31 @@ func _rebuild_dynamic_mods(specs: Dictionary) -> void:
 	var camber_rad: float = deg_to_rad(float(specs.get("camber_deg", 0.0)))
 	var dtrain: String = str(specs.get("drivetrain", "RWD"))
 	var cal_sig: String = str(specs.get("caliper_idx", 0))
-	var w_sig: String = "%d|%s|%s|%s|%s" % [rim_style, str(use_drag_wheels), tire_id, dtrain, cal_sig]
+	var w_sig: String = "%d|%s|%s|%s|%s|%s" % [rim_style, str(use_drag_wheels), tire_id, dtrain, cal_sig, str(_is_detailed_glb)]
 	if w_sig != _last_wheel_sig:
 		_last_wheel_sig = w_sig
-		if part_nodes.get("tires") is Array:
-			for old_w: Variant in (part_nodes["tires"] as Array):
-				if old_w is Node3D and is_instance_valid(old_w) and old_w != _cached_stock_wheels:
-					(old_w as Node3D).queue_free()
-		_wheel_pivots.clear()
-		_applied_ride_h = 0.0
-		if car_root != null:
-			car_root.position.y = 0.0
-		var wheel_list: Array[Node3D] = []
-		if _cached_stock_wheels != null:
-			_cached_stock_wheels.visible = false
-		if _cached_static_brakes != null:
-			_cached_static_brakes.visible = false
-		var eff_rim: int = rim_style if rim_style > 0 else (4 if use_drag_wheels else 1)
-		_build_procedural_rim_wheels(eff_rim, use_drag_wheels, tire_id, dtrain, wheel_list)
-		_disable_shadows_list(wheel_list)
-		part_nodes["tires"] = wheel_list
+		if _is_detailed_glb:
+			if wheel_nodes.is_empty():
+				_setup_glb_wheel_pivots(_model_wrapper, body_bb, dtrain)
+		else:
+			if part_nodes.get("tires") is Array:
+				for old_w: Variant in (part_nodes["tires"] as Array):
+					if old_w is Node3D and is_instance_valid(old_w) and old_w != _cached_stock_wheels:
+						(old_w as Node3D).queue_free()
+			_wheel_pivots.clear()
+			wheel_nodes.clear()
+			_applied_ride_h = 0.0
+			if car_root != null:
+				car_root.position.y = 0.0
+			var wheel_list: Array[Node3D] = []
+			if _cached_stock_wheels != null:
+				_cached_stock_wheels.visible = false
+			if _cached_static_brakes != null:
+				_cached_static_brakes.visible = false
+			var eff_rim: int = rim_style if rim_style > 0 else (4 if use_drag_wheels else 1)
+			_build_procedural_rim_wheels(eff_rim, use_drag_wheels, tire_id, dtrain, wheel_list)
+			_disable_shadows_list(wheel_list)
+			part_nodes["tires"] = wheel_list
 
 	_apply_stance_and_camber(ride_h, camber_rad, _cached_static_brakes)
 
@@ -586,6 +780,90 @@ func _build_split_stock_wheels_data(sw_meshes: Array[MeshInstance3D]) -> Diction
 		"cal_meshes": cal_out
 	}
 
+func _is_wheel_node_name(nm: String) -> bool:
+	var lo: String = nm.to_lower()
+	if lo.contains("steering") or lo.contains("steer") or lo.contains("wheelie") or lo.contains("caliper") or lo.contains("brake") or lo.contains("arch") or lo.contains("fender") or lo.contains("well"):
+		return false
+	return lo.contains("wheel") or lo.contains("tire") or lo.contains("tyre") or lo.contains("rim") or lo.contains("koleso")
+
+func _find_glb_wheel_candidates(node: Node, out: Array[Node3D]) -> void:
+	if node == null:
+		return
+	if node is Node3D and not (node as Node3D).visible:
+		return
+	if node is Node3D and node != _model_wrapper and _is_wheel_node_name(node.name):
+		var sub_m: Array[MeshInstance3D] = []
+		_collect_valid_meshes(node, sub_m)
+		if not sub_m.is_empty():
+			out.append(node as Node3D)
+			return
+	for c: Node in node.get_children():
+		_find_glb_wheel_candidates(c, out)
+
+func _setup_glb_wheel_pivots(wrapper: Node3D, body_bb: AABB, dtrain: String) -> void:
+	if wrapper == null or car_root == null:
+		return
+	wheel_nodes.clear()
+	_wheel_pivots.clear()
+	var cands: Array[Node3D] = []
+	_find_glb_wheel_candidates(wrapper, cands)
+	if cands.is_empty():
+		return
+	var max_w_span: float = maxf(0.85, body_bb.size.x * 0.52)
+	var max_l_span: float = maxf(1.25, body_bb.size.z * 0.45)
+	var car_cz: float = body_bb.position.z + body_bb.size.z * 0.5
+
+	for wn: Node3D in cands:
+		if wn == null or not is_instance_valid(wn):
+			continue
+		var par: Node = wn.get_parent()
+		if not (par is Node3D):
+			continue
+		var par3: Node3D = par as Node3D
+		var sub_m: Array[MeshInstance3D] = []
+		_collect_valid_meshes(wn, sub_m)
+		if sub_m.is_empty():
+			continue
+		var bb_car: AABB = _compute_meshes_aabb_in(sub_m, car_root)
+		if bb_car.size.length() < 0.05:
+			continue
+		# Якщо всі колеса склеєні з кузовом в один меш — безпечно пропускаємо
+		if bb_car.size.x > max_w_span or bb_car.size.z > max_l_span:
+			continue
+		var bb_par: AABB = _compute_meshes_aabb_in(sub_m, par3)
+		var center_par: Vector3 = bb_par.position + bb_par.size * 0.5
+		var rad: float = maxf(0.18, bb_car.size.y * 0.5)
+		var center_car: Vector3 = bb_car.position + bb_car.size * 0.5
+		var is_fr: bool = center_car.z >= car_cz
+		var is_drv: bool = (is_fr if dtrain == "FWD" else (true if dtrain == "AWD" else not is_fr))
+
+		var pivot: Node3D = Node3D.new()
+		pivot.name = "WheelPivot_" + wn.name
+		pivot.position = center_par
+		par3.add_child(pivot)
+
+		var old_xf: Transform3D = wn.transform
+		par3.remove_child(wn)
+		pivot.add_child(wn)
+		wn.transform = Transform3D(old_xf.basis, old_xf.origin - center_par)
+
+		# Точна локальна поперечна вісь обертання колеса (вперед по ходу руху +Z авто)
+		var par_xf_car: Transform3D = _compute_relative_xf(par3, car_root)
+		var inv_basis: Basis = par_xf_car.basis.orthonormalized().inverse()
+		var local_axis: Vector3 = (inv_basis * Vector3.RIGHT).normalized()
+		if local_axis.length_squared() < 0.1:
+			local_axis = Vector3.RIGHT
+
+		wheel_nodes.append(pivot)
+		_wheel_pivots.append({
+			"steer": null,
+			"spin": pivot,
+			"axis": local_axis,
+			"radius": rad,
+			"is_front": is_fr,
+			"is_driven": is_drv
+		})
+
 func spin_wheels(delta: float, speed_mps: float, wheelspin: float = 0.0, steer_angle: float = 0.0) -> void:
 	var clamped_steer: float = clampf(steer_angle, -0.55, 0.55)
 	var slip_extra_mps: float = maxf(0.0, wheelspin) * 14.0
@@ -599,7 +877,12 @@ func spin_wheels(delta: float, speed_mps: float, wheelspin: float = 0.0, steer_a
 				steer_n.rotation.y = clamped_steer
 		var rad: float = maxf(0.18, float(item["radius"]))
 		var eff_mps: float = speed_mps + (slip_extra_mps if bool(item["is_driven"]) else 0.0)
-		spin_n.rotation.x = wrapf(spin_n.rotation.x + (eff_mps / rad) * delta, -TAU, TAU)
+		var ang_delta: float = (eff_mps / rad) * delta
+		if item.has("axis"):
+			var ax: Vector3 = item["axis"] as Vector3
+			spin_n.rotate_object_local(ax, ang_delta)
+		else:
+			spin_n.rotation.x = wrapf(spin_n.rotation.x + ang_delta, -TAU, TAU)
 	_step_visual_effects(delta)
 
 func spin_wheels_step(speed_mps: float, slip_ratio: float, delta: float) -> void:
@@ -607,8 +890,8 @@ func spin_wheels_step(speed_mps: float, slip_ratio: float, delta: float) -> void
 
 func _step_visual_effects(delta: float) -> void:
 	if _blob_shadow != null and is_instance_valid(_blob_shadow):
-		_blob_shadow.rotation.x = -rotation.x
-		_blob_shadow.position.y = maxf(-0.35, 0.008 - position.y)
+		_blob_shadow.rotation.x = -PI * 0.5 - rotation.x
+		_blob_shadow.position.y = maxf(-0.35, 0.015 - position.y)
 
 	if _backfire_timer > 0.0:
 		_backfire_timer = maxf(0.0, _backfire_timer - delta)
@@ -633,16 +916,26 @@ func _step_visual_effects(delta: float) -> void:
 				hf.scale = Vector3(1.0, len_mul * 0.92, 1.0)
 
 func _instantiate_glb(path: String) -> Node3D:
-	if not ResourceLoader.exists(path):
-		return null
-	var res: Resource = load(path)
-	if res is PackedScene:
-		var packed: PackedScene = res as PackedScene
-		var inst: Node = packed.instantiate()
-		if inst is Node3D:
-			return inst as Node3D
-		if inst != null:
-			inst.queue_free()
+	if ResourceLoader.exists(path):
+		var res: Resource = load(path)
+		if res is PackedScene:
+			var packed: PackedScene = res as PackedScene
+			var inst: Node = packed.instantiate()
+			if inst is Node3D:
+				return inst as Node3D
+			if inst != null:
+				inst.queue_free()
+	if FileAccess.file_exists(path):
+		var buf: PackedByteArray = FileAccess.get_file_as_bytes(path)
+		if buf.size() >= 20:
+			var doc: GLTFDocument = GLTFDocument.new()
+			var state: GLTFState = GLTFState.new()
+			if doc.append_from_buffer(buf, "", state) == OK:
+				var gen: Node = doc.generate_scene(state)
+				if gen is Node3D:
+					return gen as Node3D
+				if gen != null:
+					gen.queue_free()
 	return null
 
 func _find_mount(mount_name: String) -> Node3D:
@@ -1393,6 +1686,7 @@ func _build_procedural_rim_wheels(style_id: int, use_drag_wheels: bool, tire_id:
 				_add_prim_cyl(spin_n, Vector3(x_out + side_s * 0.005, cos(ba) * rim_r * 0.93, sin(ba) * rim_r * 0.93), 0.007, 0.007, 0.010, alu_mat, Vector3(0.0, 0.0, 90.0), 6)
 
 		wheel_list.append(steer_n)
+		wheel_nodes.append(spin_n)
 		_wheel_pivots.append({
 			"steer": steer_n,
 			"spin": spin_n,
@@ -1840,10 +2134,16 @@ func _build_procedural_engine_bay_and_cabin(bb: AABB, specs: Dictionary, hood_y:
 	var cz: float = bb.position.z + bb.size.z * 0.5
 	var w: float = bb.size.x
 
+	var bay_parent: Node3D = Node3D.new()
+	bay_parent.name = "InternalBayAndCabin"
+	bay_parent.visible = (not _is_detailed_glb) or _xray_active
+	_styling_root.add_child(bay_parent)
+	_internal_bay_root = bay_parent
+
 	# --- A. Підкапотка (суворо всередині AABB моторного відсіку) ---
 	var bay_root: Node3D = Node3D.new()
 	bay_root.name = "ProceduralEngineBay"
-	_styling_root.add_child(bay_root)
+	bay_parent.add_child(bay_root)
 
 	var eng_m: Node3D = _find_mount("Mount_Engine")
 	var is_rear_eng: bool = (eng_m != null and eng_m.position.z < 0.0)
@@ -1962,7 +2262,10 @@ func _build_procedural_engine_bay_and_cabin(bb: AABB, specs: Dictionary, hood_y:
 	# --- B. Салон: 2 анатомічні гоночні ковші (або 1 при полегшенні) + 4-точкові ремені + спортивне кермо + балон NOS ---
 	var cab_root: Node3D = Node3D.new()
 	cab_root.name = "ProceduralRacingCabin"
-	_styling_root.add_child(cab_root)
+	if _internal_bay_root != null:
+		_internal_bay_root.add_child(cab_root)
+	else:
+		_styling_root.add_child(cab_root)
 
 	var ch_id: String = str(specs.get("chassis_id", "ch_stock"))
 	var single_seat: bool = (ch_id == "ch_promod" or ch_id == "ch_carbon" or w < 1.35)
@@ -2059,14 +2362,24 @@ func set_xray_mode(enabled: bool, highlight_category: String = "") -> void:
 	_xray_active = enabled
 	_highlight_cat = highlight_category
 
-	for mi: MeshInstance3D in shell_meshes:
-		if is_instance_valid(mi):
-			mi.material_override = _xray_mat if enabled else null
-			mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF if enabled else GeometryInstance3D.SHADOW_CASTING_SETTING_ON
+	for i: int in range(_all_car_meshes.size()):
+		var mi: MeshInstance3D = _all_car_meshes[i]
+		if not is_instance_valid(mi):
+			continue
+		if enabled:
+			mi.material_override = _xray_mat
+			mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		else:
+			var orig_m: Material = _saved_mat_overrides[i] if i < _saved_mat_overrides.size() else null
+			mi.material_override = orig_m
+			var orig_sh: int = _saved_cast_shadows[i] if i < _saved_cast_shadows.size() else int(GeometryInstance3D.SHADOW_CASTING_SETTING_ON)
+			mi.cast_shadow = orig_sh as GeometryInstance3D.ShadowCastingSetting
 
 	_update_internal_part_visibility(enabled, highlight_category)
 	if _filler_root != null and is_instance_valid(_filler_root):
 		_filler_root.visible = not enabled
+	if _internal_bay_root != null and is_instance_valid(_internal_bay_root):
+		_internal_bay_root.visible = enabled or (not _is_detailed_glb)
 	if _styling_root != null and is_instance_valid(_styling_root):
 		_styling_root.visible = true
 
@@ -2226,27 +2539,28 @@ func trigger_backfire(duration: float = 0.14) -> void:
 static func _blob_shadow_tex() -> Texture2D:
 	if _tex_cache.has("blob_shadow"):
 		return _tex_cache["blob_shadow"] as Texture2D
-	var img: Image = Image.create(128, 128, false, Image.FORMAT_RGBA8)
-	for y: int in range(128):
-		var ny: float = (float(y) / 127.0) * 2.0 - 1.0
-		for x: int in range(128):
-			var nx: float = (float(x) / 127.0) * 2.0 - 1.0
-			# Супер-плавний прямокутно-овальний профіль під днищем авто без різких країв
-			var dx: float = pow(absf(nx), 2.4)
-			var dy: float = pow(absf(ny), 3.2)
-			var falloff: float = clampf(1.0 - (dx + dy), 0.0, 1.0)
-			var a: float = pow(falloff, 1.55) * 0.84
-			img.set_pixel(x, y, Color(0.0, 0.0, 0.0, a))
-	var tex: ImageTexture = ImageTexture.create_from_image(img)
-	_tex_cache["blob_shadow"] = tex
-	return tex
+	var grad: Gradient = Gradient.new()
+	grad.offsets = PackedFloat32Array([0.0, 0.55, 1.0])
+	grad.colors = PackedColorArray([
+		Color(0.0, 0.0, 0.0, 0.88),
+		Color(0.0, 0.0, 0.0, 0.48),
+		Color(0.0, 0.0, 0.0, 0.0)
+	])
+	var gtex: GradientTexture2D = GradientTexture2D.new()
+	gtex.width = 128
+	gtex.height = 128
+	gtex.fill = GradientTexture2D.FILL_RADIAL
+	gtex.fill_from = Vector2(0.5, 0.5)
+	gtex.fill_to = Vector2(0.5, 0.0)
+	gtex.gradient = grad
+	_tex_cache["blob_shadow"] = gtex
+	return gtex
 
 static func _beam_cone_tex() -> Texture2D:
 	if _tex_cache.has("beam_cone"):
 		return _tex_cache["beam_cone"] as Texture2D
 	var img: Image = Image.create(16, 64, false, Image.FORMAT_RGBA8)
 	for y: int in range(64):
-		# У CylinderMesh UV.y йде вздовж висоти конуса (від фари до далекого краю)
 		var v: float = float(y) / 63.0
 		var fade_len: float = pow(clampf(1.0 - v, 0.0, 1.0), 1.8) * smoothstep(0.0, 0.10, v)
 		for x: int in range(16):
@@ -2267,17 +2581,20 @@ func _create_blob_shadow(bb: AABB) -> void:
 		mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
 		mat.albedo_texture = _blob_shadow_tex()
 		mat.cull_mode = BaseMaterial3D.CULL_BACK
+		mat.depth_draw_mode = BaseMaterial3D.DEPTH_DRAW_DISABLED
 		_mat_cache["blob_shadow_mat"] = mat
 
-	var pm: PlaneMesh = PlaneMesh.new()
-	pm.size = Vector2(bb.size.x * 1.24, bb.size.z * 1.12)
+	var qm: QuadMesh = QuadMesh.new()
+	qm.size = Vector2(bb.size.x * 1.26, bb.size.z * 1.14)
 	_blob_shadow = MeshInstance3D.new()
 	_blob_shadow.name = "ContactShadow"
-	_blob_shadow.mesh = pm
+	_blob_shadow.mesh = qm
 	_blob_shadow.material_override = mat
 	_blob_shadow.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	_blob_shadow.gi_mode = GeometryInstance3D.GI_MODE_DISABLED
+	_blob_shadow.rotation_degrees = Vector3(-90.0, 0.0, 0.0)
 	var cz: float = bb.position.z + bb.size.z * 0.5
-	_blob_shadow.position = Vector3(0.0, 0.008, cz)
+	_blob_shadow.position = Vector3(0.0, 0.015, cz)
 	add_child(_blob_shadow)
 
 func _create_headlight_beams(bb: AABB, model_path: String) -> void:
