@@ -741,7 +741,9 @@ func _build_track_environment(map_id: String, track_len: float) -> void:
 	if finish_i % gate_step != 0:
 		_spawn_distance_arch(race_distance_m, true, red_mat)
 
+	SimReadyLoader.reset_counter()
 	_build_simready_track_props(map_id, strip_end)
+	GameManager.simready_loaded_count = SimReadyLoader.loaded_count
 
 func _build_simready_track_props(map_id: String, strip_end: float) -> void:
 	var sr: Node3D = Node3D.new()

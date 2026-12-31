@@ -5,6 +5,31 @@ const BASE_DIR: String = "res://models/simready/"
 
 static var _scene_cache: Dictionary = {}
 static var _aabb_cache: Dictionary = {}
+static var loaded_count: int = 0
+
+static func reset_counter() -> void:
+	loaded_count = 0
+
+static func _load_via_gltf(path: String) -> PackedScene:
+	if not FileAccess.file_exists(path):
+		return null
+	var buf: PackedByteArray = FileAccess.get_file_as_bytes(path)
+	if buf.size() < 20:
+		return null
+	var doc: GLTFDocument = GLTFDocument.new()
+	var state: GLTFState = GLTFState.new()
+	var err: int = doc.append_from_buffer(buf, "", state)
+	if err != OK:
+		return null
+	var root_n: Node = doc.generate_scene(state)
+	if root_n == null:
+		return null
+	var ps: PackedScene = PackedScene.new()
+	if ps.pack(root_n) == OK:
+		root_n.queue_free()
+		return ps
+	root_n.queue_free()
+	return null
 
 static func load_scene(rel_name: String) -> PackedScene:
 	if _scene_cache.has(rel_name):
@@ -13,15 +38,15 @@ static func load_scene(rel_name: String) -> PackedScene:
 			return cached as PackedScene
 		return null
 	var path: String = BASE_DIR + rel_name
-	if not ResourceLoader.exists(path):
-		_scene_cache[rel_name] = null
-		return null
-	var res: Resource = ResourceLoader.load(path)
-	if res is PackedScene:
-		_scene_cache[rel_name] = res
-		return res as PackedScene
-	_scene_cache[rel_name] = null
-	return null
+	var ps: PackedScene = null
+	if ResourceLoader.exists(path):
+		var res: Resource = ResourceLoader.load(path)
+		if res is PackedScene:
+			ps = res as PackedScene
+	if ps == null:
+		ps = _load_via_gltf(path)
+	_scene_cache[rel_name] = ps
+	return ps
 
 static func compute_local_aabb(root: Node3D) -> AABB:
 	var result: AABB = AABB()
@@ -107,7 +132,7 @@ static func spawn_prop(parent: Node3D, rel_name: String, pos: Vector3, rot_deg: 
 	var inner: Node3D = inst_raw as Node3D
 	var box: AABB = _get_cached_aabb(rel_name, inner)
 	var ref_dim: float = _axis_extent(box, axis)
-	var s: float = target_size / ref_dim
+	var s: float = clampf(target_size / ref_dim, 0.0005, 500.0)
 	var center: Vector3 = box.position + box.size * 0.5
 	inner.scale = Vector3(s, s, s)
 	inner.position = Vector3(-center.x * s, -box.position.y * s, -center.z * s)
@@ -119,6 +144,7 @@ static func spawn_prop(parent: Node3D, rel_name: String, pos: Vector3, rot_deg: 
 	wrapper.rotation_degrees = rot_deg
 	wrapper.add_child(inner)
 	parent.add_child(wrapper)
+	loaded_count += 1
 	return wrapper
 
 static func spawn_part_centered(parent: Node3D, rel_name: String, pos: Vector3, rot_deg: Vector3 = Vector3.ZERO, target_size: float = 0.5, axis: String = "max", cast_shadows: bool = false, prop_name: String = "") -> Node3D:
@@ -132,7 +158,7 @@ static func spawn_part_centered(parent: Node3D, rel_name: String, pos: Vector3, 
 	var inner: Node3D = inst_raw as Node3D
 	var box: AABB = _get_cached_aabb(rel_name, inner)
 	var ref_dim: float = _axis_extent(box, axis)
-	var s: float = target_size / ref_dim
+	var s: float = clampf(target_size / ref_dim, 0.0005, 500.0)
 	var center: Vector3 = box.position + box.size * 0.5
 	inner.scale = Vector3(s, s, s)
 	inner.position = Vector3(-center.x * s, -center.y * s, -center.z * s)
@@ -144,4 +170,5 @@ static func spawn_part_centered(parent: Node3D, rel_name: String, pos: Vector3, 
 	wrapper.rotation_degrees = rot_deg
 	wrapper.add_child(inner)
 	parent.add_child(wrapper)
+	loaded_count += 1
 	return wrapper
