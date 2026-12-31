@@ -56,6 +56,8 @@ var specs_widget: BeamNG.GarageSpecsWidget = null
 var tab_styling: Button = null
 
 func _ready() -> void:
+	if cam != null:
+		cam.near = 0.05
 	sub_bar.columns = 5
 	UIHelpers.setup_mobile_scroll(right_scroll)
 	_build_styling_tab_button()
@@ -484,6 +486,47 @@ func _apply_static_ui_theme() -> void:
 	BeamNG.style_panel(stats_box, BeamNG.BG_PANEL, BeamNG.BORDER_SUBTLE, 5)
 	BeamNG.style_panel(right_panel, Color(0.07, 0.08, 0.10, 0.88), BeamNG.BORDER_SUBTLE, 5)
 
+	var lb_par: Node = left_bottom.get_parent()
+	if lb_par != null and not (lb_par is PanelContainer):
+		var lb_panel: PanelContainer = PanelContainer.new()
+		lb_panel.name = "LeftBottomPanel"
+		lb_panel.anchor_left = left_bottom.anchor_left
+		lb_panel.anchor_top = left_bottom.anchor_top
+		lb_panel.anchor_right = left_bottom.anchor_right
+		lb_panel.anchor_bottom = left_bottom.anchor_bottom
+		lb_panel.offset_left = left_bottom.offset_left - 8.0
+		lb_panel.offset_top = left_bottom.offset_top - 8.0
+		lb_panel.offset_right = left_bottom.offset_right + 8.0
+		lb_panel.offset_bottom = left_bottom.offset_bottom + 8.0
+		BeamNG.style_panel(lb_panel, BeamNG.BG_PANEL, BeamNG.BORDER_SUBTLE, 5)
+		lb_par.add_child(lb_panel)
+		lb_par.remove_child(left_bottom)
+		left_bottom.set_anchors_preset(Control.PRESET_FULL_RECT)
+		left_bottom.offset_left = 0.0
+		left_bottom.offset_top = 0.0
+		left_bottom.offset_right = 0.0
+		left_bottom.offset_bottom = 0.0
+		lb_panel.add_child(left_bottom)
+
+	var ui_root: Node = get_node_or_null("UI/Root")
+	if ui_root != null:
+		for ch: Node in ui_root.get_children():
+			if ch is Label and (ch as Label).text.contains("Свайпай"):
+				var hl: Label = ch as Label
+				hl.add_theme_color_override("font_color", Color(0.95, 0.96, 0.98, 0.95))
+				hl.add_theme_color_override("font_shadow_color", Color(0.0, 0.0, 0.0, 0.92))
+				hl.add_theme_constant_override("shadow_offset_x", 1)
+				hl.add_theme_constant_override("shadow_offset_y", 2)
+				hl.add_theme_constant_override("shadow_outline_size", 3)
+				var hsb: StyleBoxFlat = StyleBoxFlat.new()
+				hsb.bg_color = Color(0.05, 0.06, 0.08, 0.72)
+				hsb.set_corner_radius_all(4)
+				hsb.content_margin_left = 8.0
+				hsb.content_margin_right = 8.0
+				hsb.content_margin_top = 2.0
+				hsb.content_margin_bottom = 2.0
+				hl.add_theme_stylebox_override("normal", hsb)
+
 	tier_badge.add_theme_color_override("font_color", BeamNG.ORANGE)
 	car_title_lbl.add_theme_color_override("font_color", BeamNG.TEXT_WHITE)
 	tourney_badge.add_theme_color_override("font_color", BeamNG.TEXT_MUTED)
@@ -529,10 +572,10 @@ func _refresh_tab_styles() -> void:
 			b.modulate = Color(0.84, 0.87, 0.92)
 
 func _on_zoom_in() -> void:
-	orbit_dist = clampf(orbit_dist - 0.7, 1.35, 9.5)
+	orbit_dist = clampf(orbit_dist - 0.7, 2.65, 9.5)
 
 func _on_zoom_out() -> void:
-	orbit_dist = clampf(orbit_dist + 0.7, 1.35, 9.5)
+	orbit_dist = clampf(orbit_dist + 0.7, 2.65, 9.5)
 
 func _on_start_race() -> void:
 	if not GameManager.start_selected_tournament():
@@ -703,9 +746,10 @@ func _focus_on_category(cat: String) -> void:
 			orbit_yaw = 1.45
 			orbit_pitch = -0.22
 		"tires":
-			orbit_dist = 2.55
+			orbit_dist = 2.85
 			orbit_yaw = 1.65
 			orbit_pitch = -0.15
+	orbit_dist = maxf(2.65, orbit_dist)
 
 func _reset_camera() -> void:
 	var is_dragster: bool = (GameManager.current_car_id == "top_fuel")
@@ -724,7 +768,7 @@ func _format_hp_corridor(min_h: int, max_h: int) -> String:
 		return "від %d к.с." % min_h
 	return "%d–%d к.с." % [min_h, max_h]
 
-func _refresh_all(rebuild_3d: bool) -> void:
+func _refresh_all(rebuild_3d: bool, rebuild_right: bool = true) -> void:
 	var specs: Dictionary = GameManager.compile_specs()
 	var tourney: Dictionary = GameManager.get_selected_tournament()
 
@@ -798,14 +842,16 @@ func _refresh_all(rebuild_3d: bool) -> void:
 		else:
 			race_btn.text = "УВІЙТИ В ТУРНІР (%s)  •  Внесок $%d (%d суперн.)  ->" % [dist_lbl, fee_req, rnds_total]
 
-	_rebuild_right_list(specs)
+	if rebuild_right:
+		_rebuild_right_list(specs)
 
 func _on_buy_part(cat: String, pid: String) -> void:
 	GameManager.buy_or_equip_part(cat, pid)
 	SoundManager.play_ui_buy()
 	if xray_enabled and cat == "turbo":
 		_focus_on_category("turbo")
-	_refresh_all(true)
+	var visual_cat: bool = (cat == "engine" or cat == "turbo" or cat == "nos" or cat == "drivetrain" or cat == "tires" or cat == "chassis") or xray_enabled
+	_refresh_all(visual_cat)
 
 func _on_set_boost_filter(flt: String) -> void:
 	active_boost_filter = flt
@@ -813,7 +859,8 @@ func _on_set_boost_filter(flt: String) -> void:
 
 func _on_select_paint(idx: int) -> void:
 	GameManager.set_paint_index(idx)
-	_refresh_all(true)
+	car_anchor.update_styling_live(GameManager.compile_specs())
+	_refresh_all(false)
 
 func _on_final_drive_changed(v: float, lbl: Label) -> void:
 	var tuning: Dictionary = GameManager.get_current_config()["tuning"] as Dictionary
@@ -831,7 +878,7 @@ func _on_boost_ctrl_changed(v: float, lbl: Label) -> void:
 	var pct: int = int(round(v * 100.0))
 	var warn: String = " [ЧЕРВОНА ЗОНА!]" if v > 1.05 else ""
 	lbl.text = "Буст-контролер: %d%%%s" % [pct, warn]
-	_refresh_all(false)
+	_refresh_all(false, false)
 
 func _on_wing_angle_changed(v: float, lbl: Label) -> void:
 	var tuning: Dictionary = GameManager.get_current_config()["tuning"] as Dictionary
@@ -848,7 +895,11 @@ func _on_reset_tuning() -> void:
 
 func _on_set_styling_opt(key: String, val: Variant) -> void:
 	GameManager.set_styling_value(key, val)
-	_refresh_all(true)
+	if key == "paint_finish" or key == "headlight_idx":
+		car_anchor.update_styling_live(GameManager.compile_specs())
+		_refresh_all(false)
+	else:
+		_refresh_all(true)
 
 func _on_toggle_styling_bool(key: String) -> void:
 	var cur: bool = bool(GameManager.get_current_styling().get(key, false))
@@ -858,17 +909,17 @@ func _on_toggle_styling_bool(key: String) -> void:
 func _on_tint_changed(v: float, lbl: Label) -> void:
 	GameManager.set_styling_value("window_tint", v / 100.0)
 	lbl.text = "Тонування скла: %d%%" % int(round(v))
-	car_anchor.build_car(GameManager.compile_specs())
+	car_anchor.update_styling_live(GameManager.compile_specs())
 
 func _on_ride_height_changed(v: float, lbl: Label) -> void:
 	GameManager.set_styling_value("ride_height", v / 1000.0)
 	lbl.text = "Кліренс (койловери): %+d мм" % int(round(v))
-	car_anchor.build_car(GameManager.compile_specs())
+	car_anchor.update_styling_live(GameManager.compile_specs())
 
 func _on_camber_changed(v: float, lbl: Label) -> void:
 	GameManager.set_styling_value("camber_deg", v)
 	lbl.text = "Розвал коліс (Camber): %.1f°" % v
-	car_anchor.build_car(GameManager.compile_specs())
+	car_anchor.update_styling_live(GameManager.compile_specs())
 
 func _on_reset_styling() -> void:
 	GameManager.reset_styling_to_default()

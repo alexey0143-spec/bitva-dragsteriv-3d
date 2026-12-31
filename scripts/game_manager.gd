@@ -29,17 +29,30 @@ var sound_volume: float = 0.80
 
 var _fps_layer: CanvasLayer = null
 var _fps_label: Label = null
+var _save_dirty: bool = false
+var _save_timer: float = 0.0
 
 func _ready() -> void:
+	Engine.max_fps = 60
+	OS.low_processor_usage_mode = false
 	_ensure_car_config("vaz_2107")
 	load_game()
 	load_settings()
 	_setup_fps_overlay()
 	apply_viewport_quality()
 
-func _process(_delta: float) -> void:
+func _process(delta: float) -> void:
 	if _fps_label != null and _fps_label.visible:
 		_fps_label.text = "FPS: %d" % Engine.get_frames_per_second()
+	if _save_dirty:
+		_save_timer -= delta
+		if _save_timer <= 0.0:
+			flush_save_now()
+
+func _notification(what: int) -> void:
+	if what == NOTIFICATION_WM_CLOSE_REQUEST or what == NOTIFICATION_APPLICATION_PAUSED or what == NOTIFICATION_WM_GO_BACK_REQUEST:
+		if _save_dirty:
+			flush_save_now()
 
 func _setup_fps_overlay() -> void:
 	if _fps_layer != null:
@@ -47,10 +60,19 @@ func _setup_fps_overlay() -> void:
 	_fps_layer = CanvasLayer.new()
 	_fps_layer.layer = 100
 	_fps_label = Label.new()
-	_fps_label.position = Vector2(12.0, 6.0)
-	_fps_label.add_theme_font_size_override("font_size", 13)
-	_fps_label.add_theme_color_override("font_color", Color(1.0, 0.42, 0.0, 1.0))
-	_fps_label.add_theme_color_override("font_outline_color", Color(0.0, 0.0, 0.0, 0.85))
+	_fps_label.anchor_left = 1.0
+	_fps_label.anchor_right = 1.0
+	_fps_label.anchor_top = 0.0
+	_fps_label.anchor_bottom = 0.0
+	_fps_label.offset_left = -78.0
+	_fps_label.offset_right = -6.0
+	_fps_label.offset_top = 2.0
+	_fps_label.offset_bottom = 18.0
+	_fps_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
+	_fps_label.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_fps_label.add_theme_font_size_override("font_size", 11)
+	_fps_label.add_theme_color_override("font_color", Color(1.0, 0.48, 0.08, 0.95))
+	_fps_label.add_theme_color_override("font_outline_color", Color(0.0, 0.0, 0.0, 0.90))
 	_fps_label.add_theme_constant_override("outline_size", 3)
 	_fps_label.visible = show_fps
 	_fps_layer.add_child(_fps_label)
@@ -574,6 +596,12 @@ func reset_all() -> void:
 	save_game()
 
 func save_game() -> void:
+	_save_dirty = true
+	_save_timer = 0.40
+
+func flush_save_now() -> void:
+	_save_dirty = false
+	_save_timer = 0.0
 	var data: Dictionary = {
 		"money": money,
 		"current_car_id": current_car_id,
