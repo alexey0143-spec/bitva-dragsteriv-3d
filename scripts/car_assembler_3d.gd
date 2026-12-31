@@ -1138,7 +1138,7 @@ func _is_ext_wheel_mesh(mi: MeshInstance3D) -> bool:
 
 func _is_ext_glass_target(mi_name: String, mat_name: String, base_mat: BaseMaterial3D) -> bool:
 	var lo: String = (mi_name + " " + mat_name).to_lower()
-	if lo.contains("glass") or lo.contains("window") or lo.contains("windshield") or lo.contains("windscreen"):
+	if lo.contains("glass") or lo.contains("window") or lo.contains("windshield") or lo.contains("windscreen") or lo.contains("tint"):
 		return true
 	if base_mat.transparency != BaseMaterial3D.TRANSPARENCY_DISABLED or base_mat.albedo_color.a < 0.95:
 		return true
@@ -1187,28 +1187,48 @@ func _collect_wheel_pivot_aabbs() -> Array[AABB]:
 
 func _is_surface_in_wheel_zone(s_aabb: AABB, wp_aabbs: Array[AABB]) -> bool:
 	var diag: float = s_aabb.size.length()
-	if diag < 0.01:
+	if diag < 0.005:
 		return false
-	if diag < 1.35:
-		for wb: AABB in wp_aabbs:
-			if wb.grow(0.06).encloses(s_aabb):
-				return true
 	var body_w: float = maxf(0.1, _cached_body_bb.size.x)
 	var body_h: float = maxf(0.1, _cached_body_bb.size.y)
 	var body_len: float = maxf(0.1, _cached_body_bb.size.z)
 	var cen: Vector3 = s_aabb.position + s_aabb.size * 0.5
+	var max_dim: float = maxf(s_aabb.size.x, maxf(s_aabb.size.y, s_aabb.size.z))
+	if max_dim < body_len * 0.34:
+		for wb: AABB in wp_aabbs:
+			var pad: Vector3 = wb.size * 0.25
+			var exp_wb: AABB = AABB(wb.position - pad * 0.5, wb.size + pad)
+			if exp_wb.has_point(cen):
+				return true
 	var rel_cy: float = cen.y - _cached_body_bb.position.y
 	if (
-		s_aabb.size.z < body_len * 0.28
-		and s_aabb.size.y < body_h * 0.68
-		and s_aabb.size.x < body_w * 0.35
-		and rel_cy < body_h * 0.45
-		and absf(cen.x) > body_w * 0.28
+		rel_cy < body_h * 0.48
+		and absf(cen.x) > body_w * 0.24
+		and s_aabb.size.z < body_len * 0.30
+		and s_aabb.size.x < body_w * 0.38
+		and s_aabb.size.y < body_h * 0.72
 	):
 		return true
 	return false
 
-func _is_paint_surface_blacklisted(mi: MeshInstance3D, mat_name: String, base_mat: BaseMaterial3D, s_aabb: AABB, wp_aabbs: Array[AABB]) -> bool:
+func _has_body_panel_keyword(lo: String) -> bool:
+	return (
+		lo.contains("body") or lo.contains("paint") or lo.contains("carpaint")
+		or lo.contains("hood") or lo.contains("bonnet") or lo.contains("roof")
+		or lo.contains("trunk") or lo.contains("boot") or lo.contains("door")
+		or lo.contains("fender") or lo.contains("bumper") or lo.contains("quarter")
+		or lo.contains("skirt") or lo.contains("shell") or lo.contains("exterior")
+	)
+
+func _collect_node_chain_name(mi: MeshInstance3D) -> String:
+	var parts: String = mi.name
+	var cur: Node = mi.get_parent()
+	while cur != null and cur != _model_wrapper and cur != car_root:
+		parts += " " + cur.name
+		cur = cur.get_parent()
+	return parts
+
+func _is_paint_surface_excluded(mi: MeshInstance3D, mat_name: String, base_mat: BaseMaterial3D, s_aabb: AABB, wp_aabbs: Array[AABB]) -> bool:
 	if _is_ext_wheel_mesh(mi):
 		return true
 	if _is_surface_in_wheel_zone(s_aabb, wp_aabbs):
@@ -1217,23 +1237,63 @@ func _is_paint_surface_blacklisted(mi: MeshInstance3D, mat_name: String, base_ma
 		return true
 	if base_mat.emission_enabled:
 		return true
-	var lo: String = (mi.name + " " + mat_name).to_lower()
+
+	var mesh_name: String = mi.mesh.resource_name if mi.mesh != null else ""
+	var chain_name: String = _collect_node_chain_name(mi)
+	var lo: String = (chain_name + " " + mesh_name + " " + mat_name).to_lower()
+
 	var bad_tokens: Array[String] = [
-		"wheel", "tire", "tyre", "rim", "caliper", "brake", "disc", "disk", "spoke", "hub",
-		"glass", "window", "windshield", "windscreen",
-		"light", "lamp", "headlight", "taillight", "blink", "emissive", "led", "lens",
-		"interior", "cabin", "seat", "dash", "steer", "carpet", "chrome", "grille", "grill",
-		"exhaust", "muffler", "rubber", "logo", "badge", "emblem", "plate", "license",
-		"wiper", "engine", "radiator"
+		"wheel", "tire", "tyre", "rim", "caliper", "brake", "disc", "disk", "spoke", "hub", "tread", "lug", "roda", "pneu", "koleso",
+		"glass", "window", "windshield", "windscreen", "tint",
+		"light", "lamp", "headlight", "taillight", "blink", "turn", "signal", "emissive", "led", "lens", "bulb", "reflector",
+		"interior", "cabin", "seat", "dash", "steer", "carpet", "console", "cockpit",
+		"rollcage", "cage", "frame", "bar",
+		"engine", "motor", "radiator", "intercooler", "exhaust", "muffler", "pipe",
+		"undercar", "underbody", "suspension", "axle", "strut", "spring", "pedal",
+		"chrome", "grille", "grill", "rubber", "logo", "badge", "emblem", "plate", "license",
+		"wiper", "antenna", "screw", "bolt", "handle", "vent", "diffuser"
 	]
 	for tok: String in bad_tokens:
 		if lo.contains(tok):
 			return true
-	if base_mat.albedo_texture == null:
-		if base_mat.albedo_color.v < 0.12 and base_mat.roughness > 0.6:
+
+	var body_w: float = maxf(0.1, _cached_body_bb.size.x)
+	var body_h: float = maxf(0.1, _cached_body_bb.size.y)
+	var body_len: float = maxf(0.1, _cached_body_bb.size.z)
+	var has_body_kw: bool = _has_body_panel_keyword(lo)
+	var has_paint_body: bool = lo.contains("paint") or lo.contains("body")
+
+	if not has_body_kw:
+		var rel_end_y: float = s_aabb.end.y - _cached_body_bb.position.y
+		var body_cz: float = _cached_body_bb.position.z + body_len * 0.5
+		var rel_min_z: float = s_aabb.position.z - body_cz
+		var rel_max_z: float = s_aabb.end.z - body_cz
+		if (
+			absf(s_aabb.position.x) < body_w * 0.37
+			and absf(s_aabb.end.x) < body_w * 0.37
+			and rel_end_y < body_h * 0.88
+			and rel_min_z > -body_len * 0.34
+			and rel_max_z < body_len * 0.34
+		):
 			return true
-		if base_mat.metallic > 0.88 and base_mat.roughness < 0.16:
-			return true
+
+	var max_dim: float = maxf(s_aabb.size.x, maxf(s_aabb.size.y, s_aabb.size.z))
+
+	if (not has_paint_body) and base_mat.metallic > 0.85 and base_mat.roughness < 0.16:
+		return true
+
+	if (
+		base_mat.albedo_texture == null
+		and base_mat.albedo_color.v < 0.10
+		and base_mat.roughness > 0.78
+		and base_mat.metallic < 0.10
+		and max_dim < body_len * 0.28
+	):
+		return true
+
+	if base_mat.albedo_texture == null and (not has_body_kw) and max_dim < body_len * 0.12:
+		return true
+
 	return false
 
 func _get_original_surface_mat(mi: MeshInstance3D, surf_i: int) -> Material:
@@ -1248,11 +1308,6 @@ func _build_ext_paint_targets(all_meshes: Array[MeshInstance3D]) -> void:
 	_paint_targets.clear()
 	_paint_targets_built = true
 	var wp_aabbs: Array[AABB] = _collect_wheel_pivot_aabbs()
-	var cluster_aabb: Dictionary = {}
-	var cluster_surfaces: Dictionary = {}
-	var cluster_bonus: Dictionary = {}
-	var cluster_explicit: Dictionary = {}
-	var cluster_color: Dictionary = {}
 
 	for mi_chk: MeshInstance3D in all_meshes:
 		if mi_chk == null or not is_instance_valid(mi_chk) or mi_chk.mesh == null or not mi_chk.visible:
@@ -1266,70 +1321,9 @@ func _build_ext_paint_targets(all_meshes: Array[MeshInstance3D]) -> void:
 			var s_aabb: AABB = _compute_surface_aabb_in_car(mi_chk, si)
 			if s_aabb.size.length() < 0.005:
 				continue
-			if _is_paint_surface_blacklisted(mi_chk, bm.resource_name, bm, s_aabb, wp_aabbs):
+			if _is_paint_surface_excluded(mi_chk, bm.resource_name, bm, s_aabb, wp_aabbs):
 				continue
-
-			var ckey: String = ""
-			if bm.albedo_texture != null:
-				var tpath: String = bm.albedo_texture.resource_path
-				ckey = ("texp_" + tpath) if not tpath.is_empty() else ("tex_" + str(bm.albedo_texture.get_instance_id()))
-			else:
-				var col: Color = bm.albedo_color
-				var cr: int = int(roundf(col.r * 12.0))
-				var cg: int = int(roundf(col.g * 12.0))
-				var cb: int = int(roundf(col.b * 12.0))
-				var qm: int = int(roundf(bm.metallic * 4.0))
-				var qr: int = int(roundf(bm.roughness * 4.0))
-				ckey = "col_%d_%d_%d_%d_%d" % [cr, cg, cb, qm, qr]
-
-			if not cluster_aabb.has(ckey):
-				cluster_aabb[ckey] = s_aabb
-				cluster_surfaces[ckey] = []
-				cluster_color[ckey] = bm.albedo_color
-			else:
-				var prev_bb: AABB = cluster_aabb[ckey] as AABB
-				cluster_aabb[ckey] = prev_bb.merge(s_aabb)
-
-			(cluster_surfaces[ckey] as Array).append({"mesh": mi_chk, "surface": si})
-			var mlo: String = bm.resource_name.to_lower()
-			if mlo.contains("paint") or mlo.contains("carpaint") or mlo.contains("body"):
-				cluster_bonus[ckey] = true
-			if mlo.contains("paint") or mlo.contains("carpaint"):
-				cluster_explicit[ckey] = true
-
-	var best_key: String = ""
-	var best_score: float = -1.0
-	for ck_var: Variant in cluster_aabb.keys():
-		var ck: String = str(ck_var)
-		var cbb: AABB = cluster_aabb[ck] as AABB
-		var score: float = cbb.size.x * cbb.size.z
-		if bool(cluster_bonus.get(ck, false)):
-			score *= 1.5
-		if score > best_score:
-			best_score = score
-			best_key = ck
-
-	if best_key.is_empty():
-		return
-
-	var selected_keys: Dictionary = {}
-	selected_keys[best_key] = true
-	var main_col: Color = cluster_color[best_key] as Color
-	for ck_var2: Variant in cluster_explicit.keys():
-		var ck2: String = str(ck_var2)
-		if selected_keys.has(ck2):
-			continue
-		var c2: Color = cluster_color[ck2] as Color
-		var dist: float = Vector3(main_col.r - c2.r, main_col.g - c2.g, main_col.b - c2.b).length()
-		if dist < 0.25:
-			selected_keys[ck2] = true
-
-	for sk_var: Variant in selected_keys.keys():
-		var sk: String = str(sk_var)
-		if cluster_surfaces.get(sk) is Array:
-			for entry_var: Variant in (cluster_surfaces[sk] as Array):
-				if entry_var is Dictionary:
-					_paint_targets.append(entry_var as Dictionary)
+			_paint_targets.append({"mesh": mi_chk, "surface": si})
 
 static func _get_textured_paint_shader() -> Shader:
 	if _mat_cache.has("ext_tex_paint_shader"):
