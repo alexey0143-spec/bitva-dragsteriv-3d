@@ -417,11 +417,13 @@ func _build_3d_showroom_props() -> void:
 	fill_light.position = Vector3(3.2, 2.3, 3.6)
 	studio_root.add_child(fill_light)
 
-	for wl_cfg: Array in [
+	var wl_list: Array = [
 		[Vector3(-5.8, 3.5, -4.0), Color(0.95, 0.97, 1.0), 1.45, 14.0],
 		[Vector3(5.8, 3.5, -3.5), Color(1.0, 0.93, 0.84), 1.45, 14.0],
 		[Vector3(0.0, 3.3, -6.2), Color(0.90, 0.95, 1.0), 1.30, 14.0]
-	]:
+	]
+	for wl_var: Variant in wl_list:
+		var wl_cfg: Array = wl_var as Array
 		var wl: OmniLight3D = OmniLight3D.new()
 		wl.shadow_enabled = false
 		wl.position = wl_cfg[0] as Vector3
@@ -1605,32 +1607,31 @@ func _toggle_dev_panel() -> void:
 			_refresh_dev_panel()
 
 func _on_dev_money(amount: int) -> void:
-	SoundManager.play_purchase()
+	SoundManager.play_ui_buy()
 	GameManager.dev_add_money(amount)
-	_refresh_all()
+	_refresh_all(false)
 	_refresh_dev_panel()
 
 func _on_dev_unlock_cars() -> void:
-	SoundManager.play_purchase()
+	SoundManager.play_ui_buy()
 	GameManager.dev_unlock_all_cars()
-	_refresh_all()
+	_refresh_all(false)
 	_refresh_dev_panel()
 
 func _on_dev_unlock_mods() -> void:
-	SoundManager.play_purchase()
+	SoundManager.play_ui_buy()
 	GameManager.dev_unlock_all_mods_current()
-	_refresh_all()
+	_refresh_all(false)
 	_refresh_dev_panel()
 
 func _on_dev_toggle_free_shop() -> void:
 	SoundManager.play_ui_click()
 	GameManager.free_shop = not GameManager.free_shop
-	_refresh_all()
+	_refresh_all(false)
 	_refresh_dev_panel()
 
 func _on_dev_max_tune() -> void:
-	SoundManager.play_purchase()
+	SoundManager.play_ui_buy()
 	GameManager.dev_max_tune_current()
-	_rebuild_car()
-	_refresh_all()
+	_refresh_all(true)
 	_refresh_dev_panel()
