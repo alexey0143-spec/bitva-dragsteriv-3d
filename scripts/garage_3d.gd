@@ -54,6 +54,7 @@ var dist_buttons: Array[Button] = []
 var map_buttons: Array[Button] = []
 var specs_widget: BeamNG.GarageSpecsWidget = null
 var tab_styling: Button = null
+var garage_fps_lbl: Label = null
 
 func _ready() -> void:
 	if cam != null:
@@ -83,6 +84,12 @@ func _ready() -> void:
 	_build_category_buttons()
 	_refresh_all(true)
 	SoundManager.stop_vehicle_audio()
+	if GameManager._fps_label != null:
+		GameManager._fps_label.visible = false
+
+func _exit_tree() -> void:
+	if GameManager._fps_label != null:
+		GameManager._fps_label.visible = GameManager.show_fps
 
 func _build_styling_tab_button() -> void:
 	var tabs_bar: HBoxContainer = tab_parts.get_parent() as HBoxContainer
@@ -145,8 +152,8 @@ func _build_distance_selector() -> void:
 			var dm: float = float(dd["meters"])
 			var dbtn: Button = Button.new()
 			dbtn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-			dbtn.custom_minimum_size = Vector2(0.0, 32.0)
-			dbtn.add_theme_font_size_override("font_size", 14)
+			dbtn.custom_minimum_size = Vector2(0.0, 26.0)
+			dbtn.add_theme_font_size_override("font_size", 13)
 			dbtn.text = str(dd["label"])
 			dbtn.pressed.connect(_on_select_distance.bind(dm))
 			row.add_child(dbtn)
@@ -184,7 +191,7 @@ func _build_map_selector() -> void:
 			var mid: String = str(md["id"])
 			var mbtn: Button = Button.new()
 			mbtn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-			mbtn.custom_minimum_size = Vector2(0.0, 30.0)
+			mbtn.custom_minimum_size = Vector2(0.0, 26.0)
 			mbtn.add_theme_font_size_override("font_size", 13)
 			mbtn.text = str(md["short"])
 			mbtn.tooltip_text = str(md["name"])
@@ -490,23 +497,44 @@ func _apply_static_ui_theme() -> void:
 	if lb_par != null and not (lb_par is PanelContainer):
 		var lb_panel: PanelContainer = PanelContainer.new()
 		lb_panel.name = "LeftBottomPanel"
-		lb_panel.anchor_left = left_bottom.anchor_left
-		lb_panel.anchor_top = left_bottom.anchor_top
-		lb_panel.anchor_right = left_bottom.anchor_right
-		lb_panel.anchor_bottom = left_bottom.anchor_bottom
-		lb_panel.offset_left = left_bottom.offset_left - 8.0
-		lb_panel.offset_top = left_bottom.offset_top - 8.0
-		lb_panel.offset_right = left_bottom.offset_right + 8.0
-		lb_panel.offset_bottom = left_bottom.offset_bottom + 8.0
+		lb_panel.anchor_left = 0.0
+		lb_panel.anchor_right = 0.0
+		lb_panel.anchor_top = 1.0
+		lb_panel.anchor_bottom = 1.0
+		lb_panel.grow_vertical = Control.GROW_DIRECTION_BEGIN
+		lb_panel.offset_left = 10.0
+		lb_panel.offset_right = maxf(left_bottom.offset_right + 8.0, 456.0)
+		lb_panel.offset_top = -10.0
+		lb_panel.offset_bottom = -8.0
 		BeamNG.style_panel(lb_panel, BeamNG.BG_PANEL, BeamNG.BORDER_SUBTLE, 5)
+		var lb_sb: StyleBoxFlat = lb_panel.get_theme_stylebox("panel") as StyleBoxFlat
+		if lb_sb != null:
+			lb_sb.content_margin_top = 5.0
+			lb_sb.content_margin_bottom = 5.0
+			lb_sb.content_margin_left = 8.0
+			lb_sb.content_margin_right = 8.0
 		lb_par.add_child(lb_panel)
 		lb_par.remove_child(left_bottom)
-		left_bottom.set_anchors_preset(Control.PRESET_FULL_RECT)
-		left_bottom.offset_left = 0.0
-		left_bottom.offset_top = 0.0
-		left_bottom.offset_right = 0.0
-		left_bottom.offset_bottom = 0.0
+		left_bottom.add_theme_constant_override("separation", 3)
+		left_bottom.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		left_bottom.size_flags_vertical = Control.SIZE_SHRINK_END
 		lb_panel.add_child(left_bottom)
+
+	var st_sb: StyleBoxFlat = stats_box.get_theme_stylebox("panel") as StyleBoxFlat
+	if st_sb != null:
+		st_sb.content_margin_top = 5.0
+		st_sb.content_margin_bottom = 5.0
+
+	var top_hbox: HBoxContainer = money_lbl.get_parent() as HBoxContainer
+	if top_hbox != null and garage_fps_lbl == null:
+		garage_fps_lbl = Label.new()
+		garage_fps_lbl.name = "GarageFpsLbl"
+		garage_fps_lbl.text = "FPS: 60"
+		garage_fps_lbl.add_theme_font_size_override("font_size", 12)
+		garage_fps_lbl.add_theme_color_override("font_color", BeamNG.ORANGE)
+		garage_fps_lbl.visible = GameManager.show_fps
+		top_hbox.add_child(garage_fps_lbl)
+		top_hbox.move_child(garage_fps_lbl, money_lbl.get_index())
 
 	var ui_root: Node = get_node_or_null("UI/Root")
 	if ui_root != null:
@@ -535,6 +563,7 @@ func _apply_static_ui_theme() -> void:
 	BeamNG.style_btn(cam_reset_btn, BeamNG.BG_BTN, BeamNG.BORDER_SUBTLE, 5)
 	BeamNG.style_btn(zoom_in_btn, BeamNG.BG_BTN, BeamNG.BORDER_SUBTLE, 5)
 	BeamNG.style_btn(zoom_out_btn, BeamNG.BG_BTN, BeamNG.BORDER_SUBTLE, 5)
+	race_btn.custom_minimum_size = Vector2(0.0, 34.0)
 	BeamNG.style_btn_cta(race_btn, BeamNG.ORANGE, 5)
 
 	# Замінюємо старі 2 смужки і текст на інженерну таблицю характеристик BeamNG
@@ -675,6 +704,10 @@ func _process(delta: float) -> void:
 	cam_pivot.rotation.y = lerp_angle(cam_pivot.rotation.y, orbit_yaw, clampf(delta * 10.0, 0.0, 1.0))
 	cam_pivot.rotation.x = lerpf(cam_pivot.rotation.x, orbit_pitch, clampf(delta * 10.0, 0.0, 1.0))
 	cam.position.z = lerpf(cam.position.z, orbit_dist, clampf(delta * 8.0, 0.0, 1.0))
+	if garage_fps_lbl != null:
+		garage_fps_lbl.visible = GameManager.show_fps
+		if garage_fps_lbl.visible:
+			garage_fps_lbl.text = "FPS: %d" % Engine.get_frames_per_second()
 
 func _switch_tab(tab_name: String) -> void:
 	active_tab = tab_name
