@@ -32,6 +32,8 @@ var _highlight_cat: String = ""
 
 var _parachute_canopy: Node3D = null
 var _gt_wing_pivot: Node3D = null
+var _rear_axle_z: float = -1.25
+var _wheelie_stop_rad: float = 0.075
 var _nos_flames: Array[MeshInstance3D] = []
 var _nos_cores: Array[MeshInstance3D] = []
 var _hood_flames: Array[MeshInstance3D] = []
@@ -1652,17 +1654,24 @@ func _build_aabb_styling_attachments(bb: AABB, model_path: String, specs: Dictio
 		ch_list.append(rc_n)
 
 	# 7. Трубчастий Вілі-бар (Wheelie Bar) з фермою, X-розпірками та гумовими роликами
+	var rear_wm: Node3D = _find_mount("Mount_Wheel_RL")
+	_rear_axle_z = rear_wm.position.z if rear_wm != null else (min_z + bb.size.z * 0.22)
+	_wheelie_stop_rad = 0.075
 	if bool(specs.get("wheelie_bar", false)):
 		var wb_root: Node3D = Node3D.new()
 		wb_root.name = "ProceduralWheelieBar"
 		_styling_root.add_child(wb_root)
 		var ride_off_w: float = float(specs.get("ride_height", 0.0))
-		var y_ground: float = 0.058 - ride_off_w
-		var y_lo: float = maxf(y_ground + 0.09, bb.position.y + 0.08)
+		var roller_r: float = 0.056
+		var rest_clear: float = 0.085
+		var y_ground: float = roller_r + rest_clear - ride_off_w
+		var y_lo: float = maxf(y_ground + 0.08, bb.position.y + 0.10)
 		var y_hi: float = y_lo + 0.19
 		var z_start: float = min_z + 0.18
 		var z_end: float = min_z - 1.08
 		var z_mid: float = (z_start + z_end) * 0.52
+		var lever_arm: float = maxf(0.85, absf(z_end - _rear_axle_z))
+		_wheelie_stop_rad = asin(clampf(rest_clear / lever_arm, 0.035, 0.14))
 		var rx_in: float = minf(0.32, w * 0.20)
 		var rx_out: float = minf(0.26, w * 0.16)
 		for sx: float in [-1.0, 1.0]:
@@ -1676,7 +1685,7 @@ func _build_aabb_styling_attachments(bb: AABB, model_path: String, specs: Dictio
 			_add_tube_between(wb_root, p_mid_lo, p_mid_hi, 0.009, chr_m, 6)
 			# Вилка осі та прогумоване коліщатко на анодованій ступиці
 			_add_prim_box(wb_root, p_end + Vector3(0.0, 0.01, 0.03), Vector3(0.062, 0.045, 0.07), dark_m)
-			_add_prim_cyl(wb_root, Vector3(sx * rx_out, y_ground, z_end), 0.056, 0.056, 0.038, rub_m, Vector3(0.0, 0.0, 90.0), 16)
+			_add_prim_cyl(wb_root, Vector3(sx * rx_out, y_ground, z_end), roller_r, roller_r, 0.038, rub_m, Vector3(0.0, 0.0, 90.0), 16)
 			_add_prim_cyl(wb_root, Vector3(sx * rx_out, y_ground, z_end), 0.032, 0.032, 0.042, red_m, Vector3(0.0, 0.0, 90.0), 12)
 			_add_prim_cyl(wb_root, Vector3(sx * rx_out, y_ground, z_end), 0.012, 0.012, 0.066, chr_m, Vector3(0.0, 0.0, 90.0), 8)
 		# Поперечна розпірка та X-ферма між тягами

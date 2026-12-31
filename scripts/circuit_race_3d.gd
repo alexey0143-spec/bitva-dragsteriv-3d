@@ -160,9 +160,11 @@ var p_redline: float = 6500.0
 var p_cd: float = 0.34
 var p_area: float = 2.05
 var p_downforce: float = 0.16
+var p_drivetrain: String = "RWD"
 var p_nos_hp: float = 0.0
 var p_nos_max_t: float = 3.0
 var p_nos_left: float = 0.0
+var wbar_col: CollisionShape3D = null
 
 var rpm: float = 950.0
 var boost: float = 0.0
@@ -248,6 +250,14 @@ func _setup_player_body() -> void:
 	col.position = Vector3(0.0, 0.62, 0.0)
 	car_body.add_child(col)
 
+	wbar_col = CollisionShape3D.new()
+	var wsh: BoxShape3D = BoxShape3D.new()
+	wsh.size = Vector3(0.68, 0.24, 1.05)
+	wbar_col.shape = wsh
+	wbar_col.position = Vector3(0.0, 0.22, -2.55)
+	wbar_col.disabled = true
+	car_body.add_child(wbar_col)
+
 	car_pivot = Node3D.new()
 	car_body.add_child(car_pivot)
 
@@ -296,9 +306,12 @@ func _load_player_specs() -> void:
 	p_cd = float(p_specs.get("drag_cd", 0.34))
 	p_area = float(p_specs.get("frontal_area", 2.05))
 	p_downforce = float(p_specs.get("downforce_coeff", 0.16))
+	p_drivetrain = str(p_specs.get("drivetrain", "RWD"))
 	p_nos_hp = float(p_specs.get("nos_hp", 0.0))
 	p_nos_max_t = maxf(0.0, float(p_specs.get("nos_time", 0.0)))
 	p_nos_left = p_nos_max_t
+	if wbar_col != null:
+		wbar_col.disabled = not bool(p_specs.get("wheelie_bar", false))
 	car_mesh.build_car(p_specs)
 	var th: String = str(track_cfg.get("theme", "day"))
 	car_mesh.set_night_headlights(th == "night" or th == "touge" or th == "autobahn", true)
@@ -512,13 +525,14 @@ func _build_track_geometry() -> void:
 				_add_quad_col(st_rail, gb1, gt1, gt0, gb0, rcol)
 				_add_quad_col(st_rail, gb0, gt0, gt1, gb1, rcol)
 
-			var mid: Vector3 = (gb0 + gb1) * 0.5 + Vector3(0.0, 1.1, 0.0)
+			var r_mid: Vector3 = (r0 + r1).normalized()
+			var mid: Vector3 = (gb0 + gb1) * 0.5 + r_mid * (side * 0.65) + Vector3(0.0, 1.3, 0.0)
 			var wdir: Vector3 = (gb1 - gb0)
 			var wlen: float = maxf(0.5, wdir.length())
 			var wyaw: float = atan2(wdir.x, wdir.z)
 			var cs: CollisionShape3D = CollisionShape3D.new()
 			var bs: BoxShape3D = BoxShape3D.new()
-			bs.size = Vector3(0.6, 2.2, wlen + 0.5)
+			bs.size = Vector3(1.8, 2.8, wlen + 0.8)
 			cs.shape = bs
 			cs.transform = Transform3D(Basis(Vector3.UP, wyaw), mid)
 			wall_body.add_child(cs)
@@ -1485,13 +1499,20 @@ func _step_player(delta: float) -> void:
 			gear -= 1
 			SoundManager.play_shift(false)
 
-	var steer_lim: float = 2.35 / (1.0 + spd * 0.030)
-	steer_cur = lerpf(steer_cur, steer_in * steer_lim, clampf(delta * 9.5, 0.0, 1.0))
+	var steer_lim: float = 2.25 / (1.0 + pow(spd * 0.042, 1.65))
+	steer_cur = lerpf(steer_cur, steer_in * steer_lim, clampf(delta * 9.0, 0.0, 1.0))
 
+	var launch_slip: float = 0.0
 	if on_floor:
 		var eff_hp: float = p_hp * (1.0 + boost * 0.18) + (p_nos_hp if nos_on else 0.0)
 		var power_scale: float = eff_hp / maxf(650.0, p_weight)
-		var accel: float = gas * power_scale * (11.2 + gr * 4.5) * (1.05 if p_slipstream else 1.0)
+		var raw_accel: float = gas * power_scale * (11.2 + gr * 4.5) * (1.05 if p_slipstream else 1.0)
+		var dt_grip_m: float = 1.18 if p_drivetrain == "AWD" else (0.86 if p_drivetrain == "FWD" else 0.96)
+		var df_ratio: float = clampf((0.5 * 1.225 * p_downforce * p_area * spd * spd) / maxf(5000.0, p_weight * 9.81), 0.0, 0.55)
+		var max_long_acc: float = p_grip * dt_grip_m * (1.0 + df_ratio * 0.7) * 18.0
+		if raw_accel > max_long_acc:
+			launch_slip = clampf((raw_accel - max_long_acc) / maxf(4.0, max_long_acc), 0.0, 1.0)
+		var accel: float = minf(raw_accel, max_long_acc)
 		if p_finished:
 			v_fwd = lerpf(v_fwd, 0.0, clampf(delta * 2.5, 0.0, 1.0))
 		else:
@@ -1513,13 +1534,15 @@ func _step_player(delta: float) -> void:
 		var turn_sign: float = -1.0 if v_fwd < -0.5 else 1.0
 		var turn_fac: float = clampf(spd / 3.8, 0.0, 1.0)
 		var drift_boost: float = 1.32 if hbrk else 1.0
-		car_body.rotate_y(steer_cur * turn_fac * turn_sign * drift_boost * delta)
+		var fwd_under: float = (1.0 - 0.30 * gas * clampf(spd / 28.0, 0.0, 1.0)) if p_drivetrain == "FWD" else 1.0
+		car_body.rotate_y(steer_cur * fwd_under * turn_fac * turn_sign * drift_boost * delta)
 
-		# Downforce + tire grip + natural oversteer drift when entering corners too fast
-		var df_ratio: float = clampf((0.5 * 1.225 * p_downforce * p_area * spd * spd) / maxf(5000.0, p_weight * 9.81), 0.0, 0.55)
+		# Downforce + tire grip + FWD/RWD/AWD cornering balance
 		var total_grip: float = p_grip * (1.0 + df_ratio)
 		var lat_demand: float = absf(steer_cur) * spd * 0.26
-		var oversteer: float = clampf((lat_demand - total_grip * 6.5) / 14.0, 0.0, 0.62)
+		var rwd_power_os: float = (gas * (0.20 + launch_slip * 0.35) * clampf(absf(steer_cur) * 1.2, 0.0, 1.0)) if p_drivetrain == "RWD" else 0.0
+		var awd_stab: float = 0.72 if p_drivetrain == "AWD" else (0.55 if p_drivetrain == "FWD" else 1.0)
+		var oversteer: float = clampf(((lat_demand - total_grip * 6.5) / 14.0) * awd_stab + rwd_power_os, 0.0, 0.65)
 		var lat_grip: float = total_grip * (1.5 if hbrk else (6.6 * (1.0 - oversteer)))
 		v_lat = lerpf(v_lat, 0.0, clampf(lat_grip * delta, 0.0, 1.0))
 		vel.y = -0.5
@@ -1531,16 +1554,32 @@ func _step_player(delta: float) -> void:
 	car_body.velocity = new_fwd * v_fwd + new_right * v_lat + Vector3(0.0, vel.y, 0.0)
 	car_body.move_and_slide()
 
+	# Smooth wall-slide & yaw alignment so car glides off guardrails instead of sticking
+	for ci: int in range(car_body.get_slide_collision_count()):
+		var kc: KinematicCollision3D = car_body.get_slide_collision(ci)
+		var wn: Vector3 = kc.get_normal()
+		if absf(wn.y) < 0.35:
+			var tang: Vector3 = Vector3(-wn.z, 0.0, wn.x).normalized()
+			if tang.dot(new_fwd) < 0.0:
+				tang = -tang
+			var cur_y: float = car_body.rotation.y
+			var tgt_y: float = atan2(tang.x, tang.z)
+			var dy: float = wrapf(tgt_y - cur_y, -PI, PI)
+			car_body.rotation.y = cur_y + clampf(dy, -2.6 * delta, 2.6 * delta)
+			car_body.velocity = tang * (v_fwd * 0.92) + wn * 2.2 + Vector3(0.0, car_body.velocity.y, 0.0)
+			break
+
 	if car_body.position.y < -8.0:
 		_reset_to_track()
 
 	var fwd_acc: float = clampf((v_fwd - prev_fwd) / maxf(0.005, delta), -25.0, 25.0)
 	prev_fwd = v_fwd
 	pitch_vis = lerpf(pitch_vis, clampf(-fwd_acc * 0.0032, -0.065, 0.065), clampf(delta * 8.0, 0.0, 1.0))
-	roll_vis = lerpf(roll_vis, clampf(steer_cur * clampf(spd * 0.05, 0.0, 1.2) * 0.065, -0.10, 0.10), clampf(delta * 8.0, 0.0, 1.0))
+	var lat_g: float = clampf((steer_cur * v_fwd * 0.16) - (v_lat * 0.06), -2.5, 2.5)
+	roll_vis = lerpf(roll_vis, clampf(lat_g * 0.042, -0.10, 0.10), clampf(delta * 8.0, 0.0, 1.0))
 	car_pivot.rotation = Vector3(pitch_vis, 0.0, roll_vis)
 
-	slip_val = clampf((absf(v_lat) / 11.0) + (0.45 if (hbrk and spd > 4.0) else 0.0), 0.0, 1.0)
+	slip_val = clampf((absf(v_lat) / 11.0) + launch_slip * 0.65 + (0.45 if (hbrk and spd > 4.0) else 0.0), 0.0, 1.0)
 	car_mesh.spin_wheels(delta, v_fwd, slip_val, clampf(steer_cur * 0.24, -0.52, 0.52))
 	car_mesh.set_nos_flames(nos_on)
 	var smoking: bool = on_floor and slip_val > 0.28 and spd > 3.5
@@ -1631,17 +1670,17 @@ func _step_bots(delta: float) -> void:
 		b["progress"] = float((lap - 1) * m + seg)
 
 func _resolve_car_collisions() -> void:
-	# Soft horizontal separation between player and bots (no clipping, no teleporting)
-	var min_d: float = 2.6
+	var min_d: float = 2.65
 	for b: Dictionary in bots:
 		var bn: Node3D = b["node"] as Node3D
 		var diff: Vector3 = car_body.position - bn.position
 		diff.y = 0.0
 		var d: float = diff.length()
 		if d > 0.01 and d < min_d:
-			var push: Vector3 = diff.normalized() * (min_d - d) * 0.5
-			car_body.position += push
-			bn.position -= push
+			var nrm: Vector3 = diff / d
+			var overlap: float = min_d - d
+			car_body.velocity += nrm * minf(9.0, overlap * 12.0)
+			bn.position -= nrm * overlap * 0.55
 
 func _update_progress_and_hud(delta: float) -> void:
 	var m: int = spline_pts.size()

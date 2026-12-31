@@ -40,6 +40,8 @@ var redline: float = 6500.0
 var car_cd: float = 0.34
 var car_area: float = 2.05
 var car_downforce: float = 0.18
+var car_drivetrain: String = "RWD"
+var wbar_col: CollisionShape3D = null
 
 var rpm: float = 950.0
 var boost: float = 0.0
@@ -81,6 +83,13 @@ func _create_car_rig() -> void:
 	col.shape = box
 	col.position = Vector3(0.0, 0.6, 0.0)
 	car_body.add_child(col)
+	wbar_col = CollisionShape3D.new()
+	var wsh: BoxShape3D = BoxShape3D.new()
+	wsh.size = Vector3(0.68, 0.24, 1.05)
+	wbar_col.shape = wsh
+	wbar_col.position = Vector3(0.0, 0.22, -2.65)
+	wbar_col.disabled = true
+	car_body.add_child(wbar_col)
 	car_pivot = Node3D.new()
 	car_body.add_child(car_pivot)
 	car_mesh = CarAssemblerScript.new() as CarAssembler3D
@@ -128,6 +137,9 @@ func _load_car(car_id: String, max_tune: bool) -> void:
 	car_cd = float(cd.get("drag_cd", 0.34)) + (0.04 if max_tune else 0.0)
 	car_area = float(cd.get("frontal_area", 2.05))
 	car_downforce = 0.52 if max_tune else 0.16
+	car_drivetrain = str(cd.get("drivetrain", "RWD"))
+	if wbar_col != null:
+		wbar_col.disabled = not max_tune
 	nos_frac = 1.0
 	var specs: Dictionary = {
 		"car_model": str(cd["model"]),
@@ -705,12 +717,19 @@ func _physics_process(delta: float) -> void:
 			gear -= 1
 			SoundManager.play_shift(false)
 
-	var steer_lim: float = 2.4 / (1.0 + spd * 0.032)
+	var steer_lim: float = 2.25 / (1.0 + pow(spd * 0.042, 1.65))
 	steer_cur = lerpf(steer_cur, steer_in * steer_lim, clampf(delta * 9.0, 0.0, 1.0))
 
+	var launch_slip: float = 0.0
 	if on_floor:
 		var power_scale: float = (hp * (1.0 + boost * 0.25) * (1.38 if nos_on else 1.0)) / maxf(650.0, weight_kg)
-		var accel: float = gas * power_scale * (11.5 + gr * 4.8)
+		var raw_accel: float = gas * power_scale * (11.5 + gr * 4.8)
+		var dt_grip_m: float = 1.18 if car_drivetrain == "AWD" else (0.86 if car_drivetrain == "FWD" else 0.96)
+		var df_ratio: float = clampf((0.5 * 1.225 * car_downforce * car_area * spd * spd) / maxf(5000.0, weight_kg * 9.81), 0.0, 0.45)
+		var max_long_acc: float = base_grip * dt_grip_m * (1.0 + df_ratio * 0.7) * 18.0
+		if raw_accel > max_long_acc:
+			launch_slip = clampf((raw_accel - max_long_acc) / maxf(4.0, max_long_acc), 0.0, 1.0)
+		var accel: float = minf(raw_accel, max_long_acc)
 		if v_fwd > 0.8:
 			accel -= brk * 28.0
 		elif brk > 0.1:
@@ -727,10 +746,11 @@ func _physics_process(delta: float) -> void:
 		var turn_sign: float = -1.0 if v_fwd < -0.5 else 1.0
 		var turn_fac: float = clampf(spd / 4.0, 0.0, 1.0)
 		var drift_boost: float = 1.35 if hbrk else 1.0
-		car_body.rotate_y(steer_cur * turn_fac * turn_sign * drift_boost * delta)
+		var fwd_under: float = (1.0 - 0.30 * gas * clampf(spd / 28.0, 0.0, 1.0)) if car_drivetrain == "FWD" else 1.0
+		car_body.rotate_y(steer_cur * fwd_under * turn_fac * turn_sign * drift_boost * delta)
 
-		var df_ratio: float = clampf((0.5 * 1.225 * car_downforce * car_area * spd * spd) / maxf(5000.0, weight_kg * 9.81), 0.0, 0.45)
-		var lat_grip: float = base_grip * (1.6 if hbrk else 6.8) * (1.0 + df_ratio)
+		var rwd_os: float = (gas * (0.18 + launch_slip * 0.35) * clampf(absf(steer_cur) * 1.2, 0.0, 1.0)) if car_drivetrain == "RWD" else 0.0
+		var lat_grip: float = base_grip * (1.6 if hbrk else (6.8 * (1.0 - clampf(rwd_os, 0.0, 0.55)))) * (1.0 + df_ratio)
 		v_lat = lerpf(v_lat, 0.0, clampf(lat_grip * delta, 0.0, 1.0))
 		vel.y = -0.5
 	else:
@@ -741,16 +761,31 @@ func _physics_process(delta: float) -> void:
 	car_body.velocity = new_fwd * v_fwd + new_right * v_lat + Vector3(0.0, vel.y, 0.0)
 	car_body.move_and_slide()
 
+	for ci: int in range(car_body.get_slide_collision_count()):
+		var kc: KinematicCollision3D = car_body.get_slide_collision(ci)
+		var wn: Vector3 = kc.get_normal()
+		if absf(wn.y) < 0.35:
+			var tang: Vector3 = Vector3(-wn.z, 0.0, wn.x).normalized()
+			if tang.dot(new_fwd) < 0.0:
+				tang = -tang
+			var cur_y: float = car_body.rotation.y
+			var tgt_y: float = atan2(tang.x, tang.z)
+			var dy: float = wrapf(tgt_y - cur_y, -PI, PI)
+			car_body.rotation.y = cur_y + clampf(dy, -2.6 * delta, 2.6 * delta)
+			car_body.velocity = tang * (v_fwd * 0.92) + wn * 2.2 + Vector3(0.0, car_body.velocity.y, 0.0)
+			break
+
 	if car_body.position.y < -10.0:
 		_reset_car()
 
 	var fwd_acc: float = clampf((v_fwd - prev_fwd) / maxf(0.005, delta), -25.0, 25.0)
 	prev_fwd = v_fwd
 	pitch_vis = lerpf(pitch_vis, clampf(-fwd_acc * 0.0032, -0.065, 0.065), clampf(delta * 8.0, 0.0, 1.0))
-	roll_vis = lerpf(roll_vis, clampf(steer_cur * clampf(spd * 0.05, 0.0, 1.2) * 0.065, -0.10, 0.10), clampf(delta * 8.0, 0.0, 1.0))
+	var lat_g: float = clampf((steer_cur * v_fwd * 0.16) - (v_lat * 0.06), -2.5, 2.5)
+	roll_vis = lerpf(roll_vis, clampf(lat_g * 0.042, -0.10, 0.10), clampf(delta * 8.0, 0.0, 1.0))
 	car_pivot.rotation = Vector3(pitch_vis, 0.0, roll_vis)
 
-	slip_val = clampf((absf(v_lat) / 14.0) + (0.45 if (hbrk and spd > 4.0) else 0.0) + (0.25 if (gas > 0.5 and spd < 12.0 and hp > 350.0) else 0.0), 0.0, 1.0)
+	slip_val = clampf((absf(v_lat) / 14.0) + launch_slip * 0.65 + (0.45 if (hbrk and spd > 4.0) else 0.0), 0.0, 1.0)
 	var vis_steer: float = clampf(steer_cur * 0.24, -0.52, 0.52)
 	car_mesh.spin_wheels(delta, v_fwd, slip_val, vis_steer)
 	car_mesh.set_nos_flames(nos_on)

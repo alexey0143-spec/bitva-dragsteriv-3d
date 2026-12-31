@@ -1363,30 +1363,34 @@ func _substep_player(dt: float) -> void:
 		lift_moment = ((drive_force - wheelie_threshold_N * 0.88) / (mass * GRAVITY)) * 2.35 * awd_damp
 
 	var has_wbar: bool = bool(specs["wheelie_bar"])
-	var max_wheelie_rad: float = 0.11 if has_wbar else 0.40
+	var stop_rad: float = player_car._wheelie_stop_rad if has_wbar else 0.34
+	var max_wheelie_rad: float = (stop_rad + 0.014) if has_wbar else 0.36
 	var gravity_restore: float = -sin(maxf(0.0, p_wheelie_angle)) * 9.5 - p_wheelie_angle * 8.0 - p_wheelie_vel * 5.2
-	p_wheelie_vel += (lift_moment + gravity_restore) * dt
+	var bar_reaction: float = 0.0
+	if has_wbar and p_wheelie_angle > stop_rad:
+		var pen: float = p_wheelie_angle - stop_rad
+		bar_reaction = -pen * 280.0 - p_wheelie_vel * 16.0
+	p_wheelie_vel += (lift_moment + gravity_restore + bar_reaction) * dt
 	p_wheelie_angle += p_wheelie_vel * dt
 
 	if p_wheelie_angle >= max_wheelie_rad:
 		p_wheelie_angle = max_wheelie_rad
 		if p_wheelie_vel > 0.0:
-			p_wheelie_vel = 0.0
+			p_wheelie_vel = -p_wheelie_vel * 0.12 if has_wbar else 0.0
 	elif p_wheelie_angle <= 0.0:
 		p_wheelie_angle = 0.0
 		if p_wheelie_vel < 0.0:
 			p_wheelie_vel = 0.0
 
-	# Без віллі-бару при небезпечному куті (>14°) машину кренить/шкребе бампером, зачіп і тяга різко падають!
 	if not has_wbar and p_wheelie_angle > 0.23:
-		var danger_k: float = clampf((p_wheelie_angle - 0.23) / 0.17, 0.0, 1.0)
+		var danger_k: float = clampf((p_wheelie_angle - 0.23) / 0.13, 0.0, 1.0)
 		drive_force *= (1.0 - 0.72 * danger_k)
 		if feedback_timer <= 0.0:
 			status_lbl.text = "НЕБЕЗПЕЧНЕ ВІЛЛІ! СКИНЬ ГАЗ АБО ПОСТАВ ВІЛЛІ-БАР!"
 			feedback_timer = 0.45
 
 	player_car.rotation.x = -p_wheelie_angle
-	player_car.position.y = sin(p_wheelie_angle) * (wheelbase_w * 0.42)
+	player_car.position.y = sin(p_wheelie_angle) * absf(player_car._rear_axle_z)
 
 	# Другий закон Ньютона: a = (F_drive - F_aero - F_roll) / m
 	var net_force: float = drive_force - aero_force - (rolling_force if p_speed > 0.05 else 0.0)
