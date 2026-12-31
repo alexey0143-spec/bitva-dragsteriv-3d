@@ -275,17 +275,19 @@ func build_car(specs: Dictionary) -> void:
 		_collect_valid_meshes(_model_wrapper, raw_meshes)
 		raw_bb = _compute_meshes_aabb_in(raw_meshes, _model_wrapper)
 
-	# Авто-орієнтація: якщо довжина по X > Z (боком), повертаємо на 90° + CAR_YAW_OVERRIDES
+	# Авто-орієнтація: якщо довжина по X > Z (боком), повертаємо на 90°; зовнішні Sketchfab .glb розвертаємо на 180° + CAR_YAW_OVERRIDES
 	var car_id: String = str(specs.get("car_id", ""))
-	if raw_bb.size.x > raw_bb.size.z * 1.05:
-		_model_wrapper.rotation_degrees.y += 90.0
-	if CAR_YAW_OVERRIDES.has(car_id):
-		_model_wrapper.rotation_degrees.y += float(CAR_YAW_OVERRIDES[car_id])
-
-	# Авто-масштаб і посадка на підлогу (X=0, Z=0, min_y=0.0)
 	var is_tf: bool = model_path.contains("top_fuel") or car_id == "top_fuel"
 	var body_node: Node = _model_wrapper.find_child("BodyShell", true, false)
 	var is_native_kit: bool = (body_node != null and _model_wrapper.find_child("Mount_Wheel_FL", true, false) != null)
+	if raw_bb.size.x > raw_bb.size.z * 1.05:
+		_model_wrapper.rotation_degrees.y += 90.0
+	if not is_native_kit and not _is_fallback_car:
+		_model_wrapper.rotation_degrees.y += 180.0
+	if CAR_YAW_OVERRIDES.has(car_id):
+		_model_wrapper.rotation_degrees.y += float(CAR_YAW_OVERRIDES[car_id])
+
+	# Авто-масштаб і посадка на підлогу (center.x=0, center.z=0, min_y=0.0)
 	var oriented_bb: AABB = _compute_meshes_aabb_in(raw_meshes, car_root)
 	if not is_native_kit and not _is_fallback_car:
 		var target_len: float = 6.5 if is_tf else 4.6
@@ -323,9 +325,9 @@ func build_car(specs: Dictionary) -> void:
 		_enhance_materials(_cached_fx_list)
 		_cached_body_bb = _build_filler(body_node, model_path)
 	else:
-		# Зовнішня Sketchfab .glb модель: зберігаємо рідні текстури, вимикаємо важкий GI
 		for mi_ext: MeshInstance3D in raw_meshes:
 			mi_ext.gi_mode = GeometryInstance3D.GI_MODE_DISABLED
+			_cached_fx_list.append(mi_ext)
 
 	# Повний список мешів авто та їхніх оригінальних material_override для чистого X-Ray
 	_all_car_meshes.clear()
@@ -784,85 +786,103 @@ func _is_wheel_node_name(nm: String) -> bool:
 	var lo: String = nm.to_lower()
 	if lo.contains("steering") or lo.contains("steer") or lo.contains("wheelie") or lo.contains("caliper") or lo.contains("brake") or lo.contains("arch") or lo.contains("fender") or lo.contains("well"):
 		return false
-	return lo.contains("wheel") or lo.contains("tire") or lo.contains("tyre") or lo.contains("rim") or lo.contains("koleso")
+	return lo.contains("wheel") or lo.contains("tire") or lo.contains("tyre") or lo.contains("rim") or lo.contains("roda") or lo.contains("pneu") or lo.contains("koleso")
 
-func _find_glb_wheel_candidates(node: Node, out: Array[Node3D]) -> void:
+func _find_glb_wheel_meshes_by_name(node: Node, out: Array[MeshInstance3D], in_wheel_branch: bool = false) -> void:
 	if node == null:
 		return
 	if node is Node3D and not (node as Node3D).visible:
 		return
-	if node is Node3D and node != _model_wrapper and _is_wheel_node_name(node.name):
-		var sub_m: Array[MeshInstance3D] = []
-		_collect_valid_meshes(node, sub_m)
-		if not sub_m.is_empty():
-			out.append(node as Node3D)
-			return
+	var lo: String = node.name.to_lower()
+	if lo.contains("steering") or lo.contains("steer") or lo.contains("wheelie") or lo.contains("caliper") or lo.contains("brake"):
+		return
+	var is_w: bool = in_wheel_branch or (node != _model_wrapper and _is_wheel_node_name(node.name))
+	if node is MeshInstance3D:
+		var mi: MeshInstance3D = node as MeshInstance3D
+		if is_w and mi.mesh != null and mi.mesh.get_surface_count() > 0:
+			out.append(mi)
 	for c: Node in node.get_children():
-		_find_glb_wheel_candidates(c, out)
+		_find_glb_wheel_meshes_by_name(c, out, is_w)
 
 func _setup_glb_wheel_pivots(wrapper: Node3D, body_bb: AABB, dtrain: String) -> void:
 	if wrapper == null or car_root == null:
 		return
 	wheel_nodes.clear()
 	_wheel_pivots.clear()
-	var cands: Array[Node3D] = []
-	_find_glb_wheel_candidates(wrapper, cands)
-	if cands.is_empty():
-		return
-	var max_w_span: float = maxf(0.85, body_bb.size.x * 0.52)
-	var max_l_span: float = maxf(1.25, body_bb.size.z * 0.45)
-	var car_cz: float = body_bb.position.z + body_bb.size.z * 0.5
 
-	for wn: Node3D in cands:
-		if wn == null or not is_instance_valid(wn):
+	var w_meshes: Array[MeshInstance3D] = []
+	_find_glb_wheel_meshes_by_name(wrapper, w_meshes, false)
+
+	var max_w_span: float = maxf(0.85, body_bb.size.x * 0.50)
+	var max_l_span: float = maxf(1.15, body_bb.size.z * 0.42)
+	var filtered: Array[MeshInstance3D] = []
+	for wm: MeshInstance3D in w_meshes:
+		var b_c: AABB = _compute_meshes_aabb_in([wm], car_root)
+		if b_c.size.length() >= 0.05 and b_c.size.x <= max_w_span and b_c.size.z <= max_l_span:
+			filtered.append(wm)
+
+	# Геометричний фоллбек, якщо за іменем знайдено менше 2 колісних мешів
+	if filtered.size() < 2:
+		filtered.clear()
+		var all_m: Array[MeshInstance3D] = []
+		_collect_valid_meshes(wrapper, all_m)
+		var min_abs_x: float = body_bb.size.x * 0.24
+		for mi: MeshInstance3D in all_m:
+			var b_c: AABB = _compute_meshes_aabb_in([mi], car_root)
+			var cen: Vector3 = b_c.position + b_c.size * 0.5
+			var max_dim: float = maxf(b_c.size.x, maxf(b_c.size.y, b_c.size.z))
+			if b_c.position.y <= 0.25 and b_c.end.y <= 0.98 and absf(cen.x) >= min_abs_x and max_dim >= 0.30 and max_dim <= 0.98:
+				filtered.append(mi)
+
+	if filtered.is_empty():
+		car_root.set_meta("wheel_pivots", wheel_nodes)
+		return
+
+	# Групуємо по 4 кутах (FL, FR, RL, RR)
+	var car_cz: float = body_bb.position.z + body_bb.size.z * 0.5
+	var corners: Array = [[], [], [], []]
+	var corner_names: Array[String] = ["FL", "FR", "RL", "RR"]
+	for mi_w: MeshInstance3D in filtered:
+		var b_c: AABB = _compute_meshes_aabb_in([mi_w], car_root)
+		var cen: Vector3 = b_c.position + b_c.size * 0.5
+		var qi: int = (0 if cen.x >= 0.0 else 1) + (0 if cen.z >= car_cz else 2)
+		(corners[qi] as Array).append(mi_w)
+
+	for qi: int in range(4):
+		var grp: Array = corners[qi] as Array
+		if grp.is_empty():
 			continue
-		var par: Node = wn.get_parent()
-		if not (par is Node3D):
+		var typed_grp: Array[MeshInstance3D] = []
+		for mv: Variant in grp:
+			if mv is MeshInstance3D:
+				typed_grp.append(mv as MeshInstance3D)
+		var bb_grp: AABB = _compute_meshes_aabb_in(typed_grp, car_root)
+		if bb_grp.size.length() < 0.05:
 			continue
-		var par3: Node3D = par as Node3D
-		var sub_m: Array[MeshInstance3D] = []
-		_collect_valid_meshes(wn, sub_m)
-		if sub_m.is_empty():
-			continue
-		var bb_car: AABB = _compute_meshes_aabb_in(sub_m, car_root)
-		if bb_car.size.length() < 0.05:
-			continue
-		# Якщо всі колеса склеєні з кузовом в один меш — безпечно пропускаємо
-		if bb_car.size.x > max_w_span or bb_car.size.z > max_l_span:
-			continue
-		var bb_par: AABB = _compute_meshes_aabb_in(sub_m, par3)
-		var center_par: Vector3 = bb_par.position + bb_par.size * 0.5
-		var rad: float = maxf(0.18, bb_car.size.y * 0.5)
-		var center_car: Vector3 = bb_car.position + bb_car.size * 0.5
-		var is_fr: bool = center_car.z >= car_cz
+		var center_car: Vector3 = bb_grp.position + bb_grp.size * 0.5
+		var rad: float = maxf(0.18, bb_grp.size.y * 0.5)
+		var is_fr: bool = (qi < 2)
 		var is_drv: bool = (is_fr if dtrain == "FWD" else (true if dtrain == "AWD" else not is_fr))
 
 		var pivot: Node3D = Node3D.new()
-		pivot.name = "WheelPivot_" + wn.name
-		pivot.position = center_par
-		par3.add_child(pivot)
+		pivot.name = "WheelPivot_" + corner_names[qi]
+		pivot.position = center_car
+		car_root.add_child(pivot)
 
-		var old_xf: Transform3D = wn.transform
-		par3.remove_child(wn)
-		pivot.add_child(wn)
-		wn.transform = Transform3D(old_xf.basis, old_xf.origin - center_par)
-
-		# Точна локальна поперечна вісь обертання колеса (вперед по ходу руху +Z авто)
-		var par_xf_car: Transform3D = _compute_relative_xf(par3, car_root)
-		var inv_basis: Basis = par_xf_car.basis.orthonormalized().inverse()
-		var local_axis: Vector3 = (inv_basis * Vector3.RIGHT).normalized()
-		if local_axis.length_squared() < 0.1:
-			local_axis = Vector3.RIGHT
+		for mi_c: MeshInstance3D in typed_grp:
+			if is_instance_valid(mi_c) and mi_c.get_parent() != null:
+				mi_c.reparent(pivot, true)
 
 		wheel_nodes.append(pivot)
 		_wheel_pivots.append({
 			"steer": null,
 			"spin": pivot,
-			"axis": local_axis,
 			"radius": rad,
 			"is_front": is_fr,
 			"is_driven": is_drv
 		})
+
+	car_root.set_meta("wheel_pivots", wheel_nodes)
 
 func spin_wheels(delta: float, speed_mps: float, wheelspin: float = 0.0, steer_angle: float = 0.0) -> void:
 	var clamped_steer: float = clampf(steer_angle, -0.55, 0.55)
@@ -1031,6 +1051,30 @@ func _get_body_paint_material() -> StandardMaterial3D:
 	_configure_paint_finish(m, pcol, finish)
 	return m
 
+func _is_ext_wheel_mesh(mi: MeshInstance3D) -> bool:
+	var cur: Node = mi
+	while cur != null and cur != car_root:
+		if wheel_nodes.has(cur) or _is_wheel_node_name(cur.name):
+			return true
+		cur = cur.get_parent()
+	return false
+
+func _is_ext_glass_target(mi_name: String, mat_name: String, std_mat: StandardMaterial3D) -> bool:
+	var lo: String = (mi_name + " " + mat_name).to_lower()
+	if lo.contains("glass") or lo.contains("window") or lo.contains("windshield") or lo.contains("vidro") or lo.contains("steklo"):
+		return true
+	if std_mat.transparency != BaseMaterial3D.TRANSPARENCY_DISABLED or std_mat.albedo_color.a < 0.96:
+		return true
+	return false
+
+func _is_ext_paint_name(mi_name: String, mat_name: String) -> bool:
+	var lo: String = (mi_name + " " + mat_name).to_lower()
+	return (
+		lo.contains("paint") or lo.contains("body") or lo.contains("carpaint")
+		or lo.contains("chassis") or lo.contains("exterior") or lo.contains("hood")
+		or lo.contains("door") or lo.contains("bumper") or lo.contains("fender")
+	)
+
 func _apply_material_styling(all_meshes: Array[MeshInstance3D]) -> void:
 	var paint_idx: int = int(_current_specs.get("paint_idx", 0))
 	var finish: String = str(_current_specs.get("paint_finish", "metallic"))
@@ -1041,17 +1085,59 @@ func _apply_material_styling(all_meshes: Array[MeshInstance3D]) -> void:
 	var hl_col: Color = (_current_specs["headlight_color"] as Color) if has_hl_col else Color(0.86, 0.95, 1.0)
 	var has_cal_col: bool = _current_specs.get("caliper_color") is Color
 	var cal_col: Color = (_current_specs["caliper_color"] as Color) if has_cal_col else Color(0.86, 0.10, 0.08)
+	var rim_style: int = int(_current_specs.get("rim_style", 0))
+
+	var is_ext_glb: bool = body_meshes.is_empty() and _is_detailed_glb
+	var paint_targets: Array[MeshInstance3D] = []
+	if is_ext_glb:
+		for mi_chk: MeshInstance3D in all_meshes:
+			if mi_chk == null or mi_chk.mesh == null or _is_ext_wheel_mesh(mi_chk):
+				continue
+			var matched_by_name: bool = false
+			for si: int in range(mi_chk.mesh.get_surface_count()):
+				var am: Material = mi_chk.get_active_material(si)
+				if am is StandardMaterial3D:
+					var sm: StandardMaterial3D = am as StandardMaterial3D
+					if not _is_ext_glass_target(mi_chk.name, sm.resource_name, sm) and _is_ext_paint_name(mi_chk.name, sm.resource_name):
+						matched_by_name = true
+						break
+			if matched_by_name:
+				paint_targets.append(mi_chk)
+		# Фоллбек: великі непрозорі не-колісні меші (крім скла та чорного пластику)
+		if paint_targets.is_empty():
+			for mi_fb: MeshInstance3D in all_meshes:
+				if mi_fb == null or mi_fb.mesh == null or _is_ext_wheel_mesh(mi_fb):
+					continue
+				var b_fb: AABB = _compute_meshes_aabb_in([mi_fb], car_root)
+				if b_fb.size.length() < 0.85:
+					continue
+				var ok_fb: bool = false
+				for si: int in range(mi_fb.mesh.get_surface_count()):
+					var am: Material = mi_fb.get_active_material(si)
+					if am is StandardMaterial3D:
+						var sm: StandardMaterial3D = am as StandardMaterial3D
+						if _is_ext_glass_target(mi_fb.name, sm.resource_name, sm):
+							continue
+						var lum: float = sm.albedo_color.r * 0.3 + sm.albedo_color.g * 0.59 + sm.albedo_color.b * 0.11
+						if lum > 0.14 or sm.albedo_texture != null:
+							ok_fb = true
+							break
+				if ok_fb:
+					paint_targets.append(mi_fb)
 
 	for mi: MeshInstance3D in all_meshes:
-		if mi.mesh == null:
+		if mi == null or mi.mesh == null:
 			continue
 		var is_body_mi: bool = body_meshes.has(mi)
+		var is_ext_paint_mi: bool = is_ext_glb and paint_targets.has(mi)
+		var is_ext_wheel_mi: bool = is_ext_glb and _is_ext_wheel_mesh(mi)
 		for surf_i: int in range(mi.mesh.get_surface_count()):
 			var orig_mat: Material = mi.get_active_material(surf_i)
 			if not (orig_mat is StandardMaterial3D):
 				continue
 			var std_mat: StandardMaterial3D = orig_mat as StandardMaterial3D
 			var mname: String = std_mat.resource_name
+			var mlo: String = (mi.name + " " + mname).to_lower()
 			if is_body_mi and (mname.begins_with("paint_") or surf_i == 0):
 				if has_custom_col or finish != "metallic":
 					var new_p: StandardMaterial3D = std_mat.duplicate() as StandardMaterial3D
@@ -1059,7 +1145,14 @@ func _apply_material_styling(all_meshes: Array[MeshInstance3D]) -> void:
 						var base_c: Color = pcol if has_custom_col else std_mat.albedo_color
 						_configure_paint_finish(new_p, base_c, finish)
 						mi.set_surface_override_material(surf_i, new_p)
-			elif mname == "glass_tint":
+			elif is_ext_paint_mi and not _is_ext_glass_target(mi.name, mname, std_mat):
+				if has_custom_col or finish != "metallic":
+					var new_ep: StandardMaterial3D = std_mat.duplicate() as StandardMaterial3D
+					if new_ep != null:
+						var base_ec: Color = pcol if has_custom_col else std_mat.albedo_color
+						_configure_paint_finish(new_ep, base_ec, finish)
+						mi.set_surface_override_material(surf_i, new_ep)
+			elif mname == "glass_tint" or (is_ext_glb and _is_ext_glass_target(mi.name, mname, std_mat)):
 				var new_g: StandardMaterial3D = std_mat.duplicate() as StandardMaterial3D
 				if new_g != null:
 					var alpha_g: float = lerpf(0.20, 0.94, tint_val / 0.90)
@@ -1071,6 +1164,20 @@ func _apply_material_styling(all_meshes: Array[MeshInstance3D]) -> void:
 					new_g.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
 					new_g.cull_mode = BaseMaterial3D.CULL_BACK
 					mi.set_surface_override_material(surf_i, new_g)
+			elif is_ext_wheel_mi and rim_style > 0 and not mlo.contains("tire") and not mlo.contains("tyre") and not mlo.contains("rubber") and not mlo.contains("pneu"):
+				var new_r: StandardMaterial3D = std_mat.duplicate() as StandardMaterial3D
+				if new_r != null:
+					new_r.metallic = 0.90
+					new_r.roughness = 0.16
+					if rim_style == 1:
+						new_r.albedo_color = Color(0.86, 0.89, 0.94)
+					elif rim_style == 2:
+						new_r.albedo_color = Color(0.22, 0.24, 0.28)
+					elif rim_style == 3:
+						new_r.albedo_color = Color(0.78, 0.58, 0.24)
+					else:
+						new_r.albedo_color = Color(0.12, 0.13, 0.15)
+					mi.set_surface_override_material(surf_i, new_r)
 			elif mname == "headlight" and has_hl_col:
 				var new_h: StandardMaterial3D = std_mat.duplicate() as StandardMaterial3D
 				if new_h != null:
@@ -1783,7 +1890,7 @@ func _build_aabb_styling_attachments(bb: AABB, model_path: String, specs: Dictio
 		nmi.material_override = nmat
 		nmi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 		var ride_off: float = float(specs.get("ride_height", 0.0))
-		nmi.position = Vector3(0.0, 0.014 - ride_off, cz)
+		nmi.position = Vector3(0.0, 0.04 - ride_off, cz)
 		_styling_root.add_child(nmi)
 
 		var nlight: OmniLight3D = OmniLight3D.new()
@@ -2146,12 +2253,13 @@ func _build_procedural_engine_bay_and_cabin(bb: AABB, specs: Dictionary, hood_y:
 	bay_parent.add_child(bay_root)
 
 	var eng_m: Node3D = _find_mount("Mount_Engine")
-	var is_rear_eng: bool = (eng_m != null and eng_m.position.z < 0.0)
+	var car_id_bay: String = str(specs.get("car_id", ""))
+	var is_rear_eng: bool = (car_id_bay == "porsche_911" or car_id_bay == "lambo_huracan" or car_id_bay == "bugatti_chiron" or (eng_m != null and eng_m.position.z < 0.0))
 	var bay_w: float = clampf(w * 0.64, 0.76, 1.18)
-	var bay_y_lo: float = maxf(0.24, bb.position.y + 0.10)
-	var bay_y_top: float = clampf(hood_y - 0.06, bay_y_lo + 0.30, bb.position.y + bb.size.y * 0.58)
-	var ez: float = clampf(hood_z, min_z + 0.52, max_z - 0.55)
-	var ey: float = clampf((bay_y_lo + bay_y_top) * 0.48, bay_y_lo + 0.12, bay_y_top - 0.14)
+	var bay_y_lo: float = clampf(bb.position.y + 0.14, 0.35, 0.45)
+	var bay_y_top: float = clampf(hood_y - 0.04, 0.68, 0.85)
+	var ez: float = clampf(min_z + 0.82 if is_rear_eng else max_z - 0.92, min_z + 0.52, max_z - 0.55)
+	var ey: float = clampf((bay_y_lo + bay_y_top) * 0.50, 0.46, 0.70)
 
 	var eng_id: String = str(specs.get("eng_id", "eng_stock"))
 	var eng_model_s: String = str(specs.get("engine_model", ""))
