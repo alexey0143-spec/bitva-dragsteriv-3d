@@ -62,13 +62,11 @@ static func _get_xray_mat() -> StandardMaterial3D:
 	if _mat_cache.has("xray_glass"):
 		return _mat_cache["xray_glass"] as StandardMaterial3D
 	var m: StandardMaterial3D = StandardMaterial3D.new()
-	m.albedo_color = Color(0.15, 0.55, 0.85, 0.09)
+	m.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	m.albedo_color = Color(0.18, 0.60, 0.95, 0.18)
 	m.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
 	m.cull_mode = BaseMaterial3D.CULL_BACK
 	m.depth_draw_mode = BaseMaterial3D.DEPTH_DRAW_DISABLED
-	m.roughness = 0.24
-	m.metallic = 0.14
-	m.emission_enabled = false
 	_mat_cache["xray_glass"] = m
 	return m
 
@@ -84,6 +82,7 @@ func _disable_shadows(root_n: Node) -> void:
 	_collect_meshes(root_n, mlist)
 	for mi: MeshInstance3D in mlist:
 		mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		mi.gi_mode = GeometryInstance3D.GI_MODE_DISABLED
 
 func build_car(specs: Dictionary) -> void:
 	var model_path: String = str(specs.get("car_model", "res://models/cars/car_01_vaz_2107.glb"))
@@ -157,21 +156,8 @@ func build_car(specs: Dictionary) -> void:
 	_create_nos_flames(_cached_body_bb)
 	_rebuild_dynamic_mods(specs)
 
-func _create_xray_lights(bb: AABB) -> void:
-	var eng_m: Node3D = _find_mount("Mount_Engine")
-	var cz: float = bb.position.z + bb.size.z * 0.5
-	var eng_pos: Vector3 = (eng_m.position + Vector3(0.0, 0.45, 0.0)) if eng_m != null else Vector3(0.0, bb.position.y + bb.size.y * 0.72, cz + bb.size.z * 0.28)
-	var cab_pos: Vector3 = Vector3(0.0, bb.position.y + bb.size.y * 0.76, cz - bb.size.z * 0.04)
-	for pos_l: Vector3 in [eng_pos, cab_pos]:
-		var l: OmniLight3D = OmniLight3D.new()
-		l.shadow_enabled = false
-		l.light_color = Color(0.95, 0.98, 1.0)
-		l.light_energy = 1.65
-		l.omni_range = 3.2
-		l.position = pos_l
-		l.visible = false
-		car_root.add_child(l)
-		_xray_lights.append(l)
+func _create_xray_lights(_bb: AABB) -> void:
+	_xray_lights.clear()
 
 func update_styling_live(specs: Dictionary) -> void:
 	if car_root == null or not is_instance_valid(car_root):
@@ -290,18 +276,13 @@ func _rebuild_dynamic_mods(specs: Dictionary) -> void:
 		if car_root != null:
 			car_root.position.y = 0.0
 		var wheel_list: Array[Node3D] = []
-		if rim_style > 0 or use_drag_wheels:
-			if _cached_stock_wheels != null:
-				_cached_stock_wheels.visible = false
-			if _cached_static_brakes != null:
-				_cached_static_brakes.visible = false
-			var eff_rim: int = rim_style if rim_style > 0 else 4
-			_build_procedural_rim_wheels(eff_rim, use_drag_wheels, tire_id, dtrain, wheel_list)
-		else:
-			if _cached_stock_wheels != null:
-				_setup_stock_wheel_pivots(_cached_stock_wheels, model_path, wheel_list, dtrain)
-			if _cached_static_brakes != null:
-				_cached_static_brakes.visible = true
+		if _cached_stock_wheels != null:
+			_cached_stock_wheels.visible = false
+		if _cached_static_brakes != null:
+			_cached_static_brakes.visible = false
+		var eff_rim: int = rim_style if rim_style > 0 else (4 if use_drag_wheels else 1)
+		_build_procedural_rim_wheels(eff_rim, use_drag_wheels, tire_id, dtrain, wheel_list)
+		_disable_shadows_list(wheel_list)
 		part_nodes["tires"] = wheel_list
 
 	_apply_stance_and_camber(ride_h, camber_rad, _cached_static_brakes)
@@ -969,7 +950,7 @@ func _add_tube_between(parent: Node3D, p0: Vector3, p1: Vector3, r: float, mat: 
 	cm.radial_segments = segs
 	cm.rings = 1
 	mi.mesh = cm
-	mi.material_override = mat
+	mi.set_surface_override_material(0, mat)
 	var dir: Vector3 = d / ln
 	var up_ref: Vector3 = Vector3.UP if absf(dir.dot(Vector3.UP)) < 0.95 else Vector3.RIGHT
 	var x_ax: Vector3 = up_ref.cross(dir).normalized()
@@ -1247,25 +1228,55 @@ func set_wing_angle(norm_angle: float) -> void:
 	if _gt_wing_pivot != null and is_instance_valid(_gt_wing_pivot):
 		_gt_wing_pivot.rotation_degrees.x = -3.0 - clampf(norm_angle, 0.0, 1.0) * 15.0
 
+func _disable_shadows_list(nodes: Array[Node3D]) -> void:
+	for n: Node3D in nodes:
+		_disable_shadows(n)
+
+func _add_prim_torus(parent: Node3D, pos: Vector3, r_in: float, r_out: float, mat: Material, rot_deg: Vector3 = Vector3.ZERO, rings: int = 24, segs: int = 12) -> MeshInstance3D:
+	var mi: MeshInstance3D = MeshInstance3D.new()
+	var tm: TorusMesh = TorusMesh.new()
+	tm.inner_radius = maxf(0.01, minf(r_in, r_out - 0.004))
+	tm.outer_radius = maxf(tm.inner_radius + 0.004, r_out)
+	tm.rings = rings
+	tm.ring_segments = segs
+	mi.mesh = tm
+	mi.set_surface_override_material(0, mat)
+	mi.position = pos
+	mi.rotation_degrees = rot_deg
+	parent.add_child(mi)
+	return mi
+
 func _build_procedural_rim_wheels(style_id: int, use_drag_wheels: bool, tire_id: String, dtrain: String, wheel_list: Array[Node3D]) -> void:
-	var tire_mat: StandardMaterial3D = _get_shared_mat("rubber")
+	var tire_mat: StandardMaterial3D = StandardMaterial3D.new()
+	tire_mat.albedo_color = Color(0.08, 0.08, 0.09)
+	tire_mat.roughness = 0.88
+	tire_mat.metallic = 0.03
+
 	var chrome_mat: StandardMaterial3D = _get_shared_mat("chrome")
 	var alu_mat: StandardMaterial3D = _get_shared_mat("alu")
 	var dark_mat: StandardMaterial3D = _get_shared_mat("dark")
-	var rotor_mat: StandardMaterial3D = _get_shared_mat("rotor")
-	var hoosier_mat: StandardMaterial3D = _get_shared_mat("hoosier_sw")
+
+	var rotor_mat: StandardMaterial3D = StandardMaterial3D.new()
+	rotor_mat.albedo_color = Color(0.62, 0.65, 0.70)
+	rotor_mat.metallic = 0.88
+	rotor_mat.roughness = 0.24
+
+	var stripe_mat: StandardMaterial3D = StandardMaterial3D.new()
+	stripe_mat.albedo_color = Color(0.92, 0.92, 0.94)
+	stripe_mat.roughness = 0.72
+	stripe_mat.metallic = 0.05
 
 	var spoke_mat: StandardMaterial3D = StandardMaterial3D.new()
-	spoke_mat.metallic = 0.92
-	spoke_mat.roughness = 0.15
+	spoke_mat.metallic = 0.90
+	spoke_mat.roughness = 0.18
 	if style_id == 1:
-		spoke_mat.albedo_color = Color(0.89, 0.91, 0.95)
+		spoke_mat.albedo_color = Color(0.85, 0.88, 0.92)
 	elif style_id == 2:
 		spoke_mat.albedo_color = Color(0.24, 0.26, 0.30)
 	elif style_id == 3:
 		spoke_mat.albedo_color = Color(0.76, 0.56, 0.24)
 	else:
-		spoke_mat.albedo_color = Color(0.11, 0.12, 0.14)
+		spoke_mat.albedo_color = Color(0.13, 0.14, 0.16)
 
 	var cal_col: Color = Color(0.86, 0.10, 0.08)
 	if _current_specs.get("caliper_color") is Color:
@@ -1273,9 +1284,9 @@ func _build_procedural_rim_wheels(style_id: int, use_drag_wheels: bool, tire_id:
 	var cal_mat: StandardMaterial3D = StandardMaterial3D.new()
 	cal_mat.albedo_color = cal_col
 	cal_mat.metallic = 0.44
-	cal_mat.roughness = 0.20
+	cal_mat.roughness = 0.22
 	cal_mat.clearcoat_enabled = true
-	cal_mat.clearcoat = 0.65
+	cal_mat.clearcoat = 0.60
 
 	var is_hoosier: bool = (tire_id == "tir_pro") or (use_drag_wheels and tire_id != "tir_slick")
 	var mounts_cfg: Array[Dictionary] = [
@@ -1297,19 +1308,20 @@ func _build_procedural_rim_wheels(style_id: int, use_drag_wheels: bool, tire_id:
 
 		var base_rad: float = maxf(0.22, marker.position.y)
 		var rad: float = base_rad * (1.06 if (is_hoosier and is_meaty_slick) else 1.0)
-		var width: float = 0.24 if is_front else 0.29
+		var width: float = 0.23 if is_front else 0.27
 		if is_meaty_slick:
-			width = 0.38 if is_hoosier else 0.33
+			width = 0.40 if is_hoosier else 0.35
 		elif is_skinny:
-			width = 0.165
+			width = 0.16
 		elif style_id == 4:
-			width = 0.18 if is_front else 0.35
+			width = 0.19 if is_front else 0.36
 
-		var rim_ratio: float = 0.49 if (is_meaty_slick and is_hoosier) else (0.55 if (style_id == 4 or is_meaty_slick) else 0.65)
+		var rim_ratio: float = 0.47 if (is_meaty_slick and is_hoosier) else (0.53 if (style_id == 4 or is_meaty_slick) else 0.64)
 		var rim_r: float = rad * rim_ratio
 		var hw: float = width * 0.5
-		var bulge: float = 0.022 if is_meaty_slick else 0.011
+		var shoulder_r: float = maxf(0.025, (rad - rim_r) * 0.48)
 
+		# Маточина на висоті rad -> нижня точка шини стоїть рівно на y = 0.0
 		var steer_n: Node3D = Node3D.new()
 		steer_n.name = "ProcSteer_" + m_name
 		steer_n.position = Vector3(marker.position.x, rad, marker.position.z)
@@ -1319,100 +1331,66 @@ func _build_procedural_rim_wheels(style_id: int, use_drag_wheels: bool, tire_id:
 		spin_n.name = "ProcSpin_" + m_name
 		steer_n.add_child(spin_n)
 
-		# 1. М'ясиста шина з округленими плечима (Lathe ArrayMesh)
-		var tire_prof: Array[Vector2] = [
-			Vector2(-hw * 0.96, rim_r * 0.98),
-			Vector2(-hw - bulge, lerpf(rim_r, rad, 0.50)),
-			Vector2(-hw * 0.88, rad * 0.985),
-			Vector2(-hw * 0.62, rad),
-			Vector2(hw * 0.62, rad),
-			Vector2(hw * 0.88, rad * 0.985),
-			Vector2(hw + bulge, lerpf(rim_r, rad, 0.50)),
-			Vector2(hw * 0.96, rim_r * 0.98)
-		]
-		var tire_mi: MeshInstance3D = MeshInstance3D.new()
-		tire_mi.mesh = _make_lathe_x_mesh(tire_prof, 24, tire_mat)
-		spin_n.add_child(tire_mi)
+		# 1. Кругла матова гума: протектор CylinderMesh (уздовж осі X) + 2 округлені боковини TorusMesh
+		var tread_w: float = maxf(0.06, width - shoulder_r * 0.85)
+		_add_prim_cyl(spin_n, Vector3.ZERO, rad, rad, tread_w, tire_mat, Vector3(0.0, 0.0, 90.0), 28)
+		_add_prim_cyl(spin_n, Vector3.ZERO, rad * 0.96, rad * 0.96, width * 0.98, tire_mat, Vector3(0.0, 0.0, 90.0), 24)
+		for sx_t: float in [-1.0, 1.0]:
+			var sw_x: float = sx_t * maxf(0.02, hw - shoulder_r * 0.52)
+			_add_prim_torus(spin_n, Vector3(sw_x, 0.0, 0.0), rim_r * 0.96, rad * 0.995, tire_mat, Vector3(0.0, 0.0, 90.0), 28, 12)
 
-		# Білий боковий напис / смуга для Hoosier драг-сліків
+		# Тонке біле кільце маркування на боковині для драг-сліків (круглий TorusMesh, жодних квадратних PlaneMesh!)
 		if is_hoosier and is_meaty_slick:
-			var sw_mi: MeshInstance3D = MeshInstance3D.new()
-			var sw_pm: PlaneMesh = PlaneMesh.new()
-			sw_pm.size = Vector2(rad * 2.02, rad * 2.02)
-			sw_mi.mesh = sw_pm
-			sw_mi.material_override = hoosier_mat
-			sw_mi.rotation_degrees = Vector3(0.0, 0.0, -90.0 if side_s > 0.0 else 90.0)
-			sw_mi.position = Vector3(side_s * (hw + bulge + 0.002), 0.0, 0.0)
-			spin_n.add_child(sw_mi)
+			var ring_r: float = lerpf(rim_r, rad, 0.54)
+			_add_prim_torus(spin_n, Vector3(side_s * (hw - 0.004), 0.0, 0.0), ring_r - 0.008, ring_r + 0.008, stripe_mat, Vector3(0.0, 0.0, 90.0), 28, 8)
 
-		# 2. Глибока полірована полиця обода (Deep-Dish порожнистий барель)
-		var dish_d: float = clampf(width * (0.34 if (is_meaty_slick or style_id == 4) else 0.24), 0.042, 0.12)
-		var x_out: float = side_s * hw * 0.98
-		var x_face: float = side_s * (hw * 0.98 - dish_d)
-		var x_in: float = -side_s * hw * 0.94
-		var barrel_prof: Array[Vector2] = [
-			Vector2(x_in, rim_r * 0.99),
-			Vector2(x_out, rim_r * 0.99),
-			Vector2(x_out, rim_r * 0.91),
-			Vector2(x_face + side_s * 0.015, rim_r * 0.87),
-			Vector2(x_face, rim_r * 0.83),
-			Vector2(x_in, rim_r * 0.85),
-			Vector2(x_in, rim_r * 0.99)
-		]
-		var barrel_mi: MeshInstance3D = MeshInstance3D.new()
-		barrel_mi.mesh = _make_lathe_x_mesh(barrel_prof, 24, chrome_mat)
-		spin_n.add_child(barrel_mi)
+		# 2. Металевий обід диска (барель + зовнішній/внутрішній борт TorusMesh)
+		var dish_d: float = clampf(width * (0.34 if (is_meaty_slick or style_id == 4) else 0.22), 0.038, 0.115)
+		var x_out: float = side_s * hw * 0.95
+		var x_face: float = side_s * (hw * 0.95 - dish_d)
+		_add_prim_cyl(spin_n, Vector3(0.0, 0.0, 0.0), rim_r * 0.94, rim_r * 0.94, width * 0.92, dark_mat, Vector3(0.0, 0.0, 90.0), 24)
+		_add_prim_torus(spin_n, Vector3(x_out, 0.0, 0.0), rim_r * 0.87, rim_r * 1.01, chrome_mat, Vector3(0.0, 0.0, 90.0), 28, 10)
+		_add_prim_torus(spin_n, Vector3(-x_out * 0.94, 0.0, 0.0), rim_r * 0.88, rim_r * 1.00, alu_mat, Vector3(0.0, 0.0, 90.0), 20, 8)
 
-		# 3. Гальмівний диск із насічками + ступиця + об'ємний супорт за спицями
-		var rotor_x: float = x_face - side_s * 0.036
-		var rotor_r: float = rim_r * 0.76
-		var rotor_mi: MeshInstance3D = MeshInstance3D.new()
-		var rotor_pm: PlaneMesh = PlaneMesh.new()
-		rotor_pm.size = Vector2(rotor_r * 2.0, rotor_r * 2.0)
-		rotor_mi.mesh = rotor_pm
-		rotor_mi.material_override = rotor_mat
-		rotor_mi.rotation_degrees = Vector3(0.0, 0.0, -90.0 if side_s > 0.0 else 90.0)
-		rotor_mi.position = Vector3(rotor_x, 0.0, 0.0)
-		spin_n.add_child(rotor_mi)
-		_add_prim_cyl(spin_n, Vector3(rotor_x - side_s * 0.008, 0.0, 0.0), rotor_r * 0.98, rotor_r * 0.98, 0.018, alu_mat, Vector3(0.0, 0.0, 90.0), 18)
-		_add_prim_cyl(spin_n, Vector3(rotor_x + side_s * 0.006, 0.0, 0.0), rim_r * 0.32, rim_r * 0.36, 0.024, dark_mat, Vector3(0.0, 0.0, 90.0), 14)
+		# 3. Круглий гальмівний диск (CylinderMesh) + ступиця + супорт усередині диска
+		var rotor_x: float = x_face - side_s * 0.034
+		var rotor_r: float = rim_r * 0.74
+		_add_prim_cyl(spin_n, Vector3(rotor_x, 0.0, 0.0), rotor_r, rotor_r, 0.018, rotor_mat, Vector3(0.0, 0.0, 90.0), 24)
+		_add_prim_cyl(spin_n, Vector3(rotor_x + side_s * 0.008, 0.0, 0.0), rim_r * 0.30, rim_r * 0.34, 0.024, dark_mat, Vector3(0.0, 0.0, 90.0), 16)
 
-		# Складений пофарбований супорт на поворотному кулаці (не крутиться)
-		var cal_z: float = -rotor_r * 0.52 if is_front else rotor_r * 0.52
-		_add_prim_box(steer_n, Vector3(rotor_x + side_s * 0.010, rotor_r * 0.34, cal_z), Vector3(0.046, rotor_r * 0.44, rotor_r * 0.25), cal_mat, Vector3(28.0 if is_front else -28.0, 0.0, 0.0))
-		_add_prim_box(steer_n, Vector3(rotor_x + side_s * 0.016, rotor_r * 0.34, cal_z * 0.92), Vector3(0.026, rotor_r * 0.24, rotor_r * 0.14), dark_mat, Vector3(28.0 if is_front else -28.0, 0.0, 0.0))
+		var cal_z: float = -rotor_r * 0.54 if is_front else rotor_r * 0.54
+		_add_prim_box(steer_n, Vector3(rotor_x + side_s * 0.010, rotor_r * 0.32, cal_z), Vector3(0.046, rotor_r * 0.44, rotor_r * 0.25), cal_mat, Vector3(26.0 if is_front else -26.0, 0.0, 0.0))
+		_add_prim_box(steer_n, Vector3(rotor_x + side_s * 0.018, rotor_r * 0.32, cal_z * 0.92), Vector3(0.024, rotor_r * 0.24, rotor_r * 0.14), alu_mat, Vector3(26.0 if is_front else -26.0, 0.0, 0.0))
 
-		# 4. Об'ємні спиці (під стиль) + центральний ковпачок + 5 болтів
+		# 4. Спиці диска + центральний ковпачок + 5 болтів
 		var sp_mat_use: Material = chrome_mat if style_id == 1 else spoke_mat
-		var hub_x: float = x_face - side_s * 0.012
+		var hub_x: float = x_face - side_s * 0.010
 		var n_spokes: int = 8 if style_id == 1 else (5 if (style_id == 2 or style_id == 4) else 6)
-		var sp_w: float = 0.036 if style_id == 4 else (0.028 if style_id == 3 else (0.024 if style_id == 2 else 0.015))
+		var sp_w: float = 0.036 if style_id == 4 else (0.028 if style_id == 3 else (0.024 if style_id == 2 else 0.018))
 		for si: int in range(n_spokes):
 			var ang: float = (TAU * float(si)) / float(n_spokes)
-			var p_in: Vector3 = Vector3(hub_x, cos(ang) * rim_r * 0.24, sin(ang) * rim_r * 0.24)
-			var p_out: Vector3 = Vector3(x_face + side_s * 0.004, cos(ang) * rim_r * 0.84, sin(ang) * rim_r * 0.84)
-			var sp_mi: MeshInstance3D = _add_tube_between(spin_n, p_in, p_out, sp_w * 0.52, sp_mat_use, 6)
+			var p_in: Vector3 = Vector3(hub_x, cos(ang) * rim_r * 0.22, sin(ang) * rim_r * 0.22)
+			var p_out: Vector3 = Vector3(x_face + side_s * 0.004, cos(ang) * rim_r * 0.89, sin(ang) * rim_r * 0.89)
+			var sp_mi: MeshInstance3D = _add_tube_between(spin_n, p_in, p_out, sp_w * 0.52, sp_mat_use, 8)
 			if sp_mi != null:
-				sp_mi.scale = Vector3(0.65, 1.0, 1.25)
+				sp_mi.scale = Vector3(0.65, 1.0, 1.22)
 			if style_id == 2:
-				var a_off: float = 0.13
-				var p_out2: Vector3 = Vector3(x_face + side_s * 0.004, cos(ang + a_off) * rim_r * 0.84, sin(ang + a_off) * rim_r * 0.84)
-				var sp2: MeshInstance3D = _add_tube_between(spin_n, p_in, p_out2, sp_w * 0.42, sp_mat_use, 6)
+				var a_off: float = 0.14
+				var p_out2: Vector3 = Vector3(x_face + side_s * 0.004, cos(ang + a_off) * rim_r * 0.89, sin(ang + a_off) * rim_r * 0.89)
+				var sp2: MeshInstance3D = _add_tube_between(spin_n, p_in, p_out2, sp_w * 0.42, sp_mat_use, 8)
 				if sp2 != null:
 					sp2.scale = Vector3(0.65, 1.0, 1.0)
 
-		# Центральний ковпачок + 5 колісних болтів
-		_add_prim_cyl(spin_n, Vector3(hub_x + side_s * 0.008, 0.0, 0.0), rim_r * 0.23, rim_r * 0.26, 0.028, chrome_mat if style_id == 1 else dark_mat, Vector3(0.0, 0.0, 90.0), 14)
-		_add_prim_cyl(spin_n, Vector3(hub_x + side_s * 0.020, 0.0, 0.0), rim_r * 0.11, rim_r * 0.12, 0.012, chrome_mat, Vector3(0.0, 0.0, 90.0), 12)
+		_add_prim_cyl(spin_n, Vector3(hub_x + side_s * 0.008, 0.0, 0.0), rim_r * 0.23, rim_r * 0.26, 0.028, sp_mat_use, Vector3(0.0, 0.0, 90.0), 16)
+		_add_prim_cyl(spin_n, Vector3(hub_x + side_s * 0.021, 0.0, 0.0), rim_r * 0.11, rim_r * 0.12, 0.014, chrome_mat, Vector3(0.0, 0.0, 90.0), 14)
 		for li: int in range(5):
 			var la: float = TAU * float(li) / 5.0
 			_add_prim_cyl(spin_n, Vector3(hub_x + side_s * 0.018, cos(la) * rim_r * 0.17, sin(la) * rim_r * 0.17), 0.009, 0.009, 0.016, chrome_mat, Vector3(0.0, 0.0, 90.0), 6)
 
-		# Beadlock-кільце з 12 болтами для драг-дисків
 		if style_id == 4 or is_meaty_slick:
 			for bi: int in range(12):
 				var ba: float = TAU * float(bi) / 12.0
-				_add_prim_cyl(spin_n, Vector3(x_out + side_s * 0.003, cos(ba) * rim_r * 0.94, sin(ba) * rim_r * 0.94), 0.007, 0.007, 0.010, alu_mat, Vector3(0.0, 0.0, 90.0), 6)
+				_add_prim_cyl(spin_n, Vector3(x_out + side_s * 0.005, cos(ba) * rim_r * 0.93, sin(ba) * rim_r * 0.93), 0.007, 0.007, 0.010, alu_mat, Vector3(0.0, 0.0, 90.0), 6)
 
 		wheel_list.append(steer_n)
 		_wheel_pivots.append({
@@ -1444,7 +1422,7 @@ func _add_prim_box(parent: Node3D, pos: Vector3, sz: Vector3, mat: Material, rot
 	var bm: BoxMesh = BoxMesh.new()
 	bm.size = sz
 	mi.mesh = bm
-	mi.material_override = mat
+	mi.set_surface_override_material(0, mat)
 	mi.position = pos
 	mi.rotation_degrees = rot_deg
 	parent.add_child(mi)
@@ -1459,7 +1437,7 @@ func _add_prim_cyl(parent: Node3D, pos: Vector3, r_top: float, r_bot: float, h: 
 	cm.radial_segments = segs
 	cm.rings = 1
 	mi.mesh = cm
-	mi.material_override = mat
+	mi.set_surface_override_material(0, mat)
 	mi.position = pos
 	mi.rotation_degrees = rot_deg
 	parent.add_child(mi)
@@ -1830,30 +1808,237 @@ func _build_aabb_styling_attachments(bb: AABB, model_path: String, specs: Dictio
 		_create_deployable_parachute(pr_root)
 		ch_list.append(pr_root)
 
-	# 9. Деталізовані SimReady вузли (усередині габаритів AABB, без випирання крізь кузов)
+	# 9. Повна процедурна підкапотка + гоночні ковші салону (жодних SimReady-підмін на авто!)
 	if not is_tf:
-		var sr_root: Node3D = Node3D.new()
-		sr_root.name = "SimReadyCarParts"
-		_styling_root.add_child(sr_root)
-		var eng_y: float = clampf(bb.position.y + bb.size.y * 0.34, 0.42, hood_y - 0.14)
-		var eng_z: float = clampf(max_z - 0.62, bb.position.z + bb.size.z * 0.60, max_z - 0.38)
-		if btype_s == "turbo" or btype_s == "twin_turbo":
-			SimReadyLoader.spawn_part_centered(sr_root, "part_turbo.glb", Vector3(minf(w * 0.18, 0.28), eng_y + 0.04, eng_z + 0.08), Vector3(0.0, 90.0, 0.0), 0.26, "max", false, "SR_Turbo")
-			SimReadyLoader.spawn_part_centered(sr_root, "part_air_filter.glb", Vector3(minf(w * 0.24, 0.36), eng_y + 0.03, eng_z + 0.20), Vector3(0.0, 0.0, 90.0), 0.18, "max", false, "SR_AirFilter")
-		elif btype_s == "na":
-			SimReadyLoader.spawn_part_centered(sr_root, "part_air_filter_box.glb", Vector3(minf(w * 0.18, 0.28), eng_y + 0.05, eng_z + 0.12), Vector3.ZERO, 0.24, "max", false, "SR_IntakeFilter")
-		SimReadyLoader.spawn_part_centered(sr_root, "part_battery.glb", Vector3(-minf(w * 0.26, 0.38), eng_y - 0.02, eng_z + 0.14), Vector3(0.0, 90.0, 0.0), 0.24, "max", false, "SR_Battery")
-		var nos_m_path: String = str(specs.get("nos_model", ""))
-		if not nos_m_path.is_empty():
-			var nos_z: float = clampf(min_z + 0.55, min_z + 0.36, bb.position.z + bb.size.z * 0.32)
-			var nos_y: float = clampf(bb.position.y + 0.24, 0.34, bb.position.y + bb.size.y * 0.42)
-			SimReadyLoader.spawn_part_centered(sr_root, "part_nos_cylinder.glb", Vector3(0.18, nos_y, nos_z), Vector3(72.0, 0.0, 0.0), 0.42, "y", false, "SR_NosBottle")
-		var cab_z: float = bb.position.z + bb.size.z * 0.44
-		var seat_y: float = bb.position.y + 0.14
-		var seat_h: float = clampf(bb.size.y * 0.56, 0.62, 0.80)
-		var seat_x: float = minf(w * 0.21, 0.34)
-		SimReadyLoader.spawn_prop(sr_root, "part_bucket_seat.glb", Vector3(-seat_x, seat_y, cab_z - 0.08), Vector3(0.0, 0.0, 0.0), seat_h, "y", 0.0, false, "SR_DriverSeat")
-		SimReadyLoader.spawn_part_centered(sr_root, "part_steering_wheel.glb", Vector3(-seat_x, seat_y + seat_h * 0.58, cab_z + 0.34), Vector3(-18.0, 0.0, 0.0), 0.30, "max", false, "SR_SteeringWheel")
+		_build_procedural_engine_bay_and_cabin(bb, specs, hood_y, hood_z, btype_s)
+
+func _build_procedural_engine_bay_and_cabin(bb: AABB, specs: Dictionary, hood_y: float, hood_z: float, btype_s: String) -> void:
+	var carb_m: StandardMaterial3D = _get_shared_mat("carbon")
+	var chr_m: StandardMaterial3D = _get_shared_mat("chrome")
+	var alu_m: StandardMaterial3D = _get_shared_mat("alu")
+	var dark_m: StandardMaterial3D = _get_shared_mat("dark")
+	var red_m: StandardMaterial3D = _get_shared_mat("red")
+	var rub_m: StandardMaterial3D = _get_shared_mat("rubber")
+	var sil_m: StandardMaterial3D = _get_shared_mat("silicone_blue")
+	var fmic_m: StandardMaterial3D = _get_shared_mat("fmic_core")
+	var pack_m: StandardMaterial3D = _get_shared_mat("pack_fabric")
+
+	var gold_m: StandardMaterial3D = StandardMaterial3D.new()
+	gold_m.albedo_color = Color(0.84, 0.64, 0.20)
+	gold_m.metallic = 0.85
+	gold_m.roughness = 0.24
+
+	var nos_blue_m: StandardMaterial3D = StandardMaterial3D.new()
+	nos_blue_m.albedo_color = Color(0.06, 0.34, 0.88)
+	nos_blue_m.metallic = 0.65
+	nos_blue_m.roughness = 0.20
+	nos_blue_m.clearcoat_enabled = true
+	nos_blue_m.clearcoat = 0.70
+
+	var min_z: float = bb.position.z
+	var max_z: float = bb.position.z + bb.size.z
+	var cz: float = bb.position.z + bb.size.z * 0.5
+	var w: float = bb.size.x
+
+	# --- A. Підкапотка (суворо всередині AABB моторного відсіку) ---
+	var bay_root: Node3D = Node3D.new()
+	bay_root.name = "ProceduralEngineBay"
+	_styling_root.add_child(bay_root)
+
+	var eng_m: Node3D = _find_mount("Mount_Engine")
+	var is_rear_eng: bool = (eng_m != null and eng_m.position.z < 0.0)
+	var bay_w: float = clampf(w * 0.64, 0.76, 1.18)
+	var bay_y_lo: float = maxf(0.24, bb.position.y + 0.10)
+	var bay_y_top: float = clampf(hood_y - 0.06, bay_y_lo + 0.30, bb.position.y + bb.size.y * 0.58)
+	var ez: float = clampf(hood_z, min_z + 0.52, max_z - 0.55)
+	var ey: float = clampf((bay_y_lo + bay_y_top) * 0.48, bay_y_lo + 0.12, bay_y_top - 0.14)
+
+	var eng_id: String = str(specs.get("eng_id", "eng_stock"))
+	var eng_model_s: String = str(specs.get("engine_model", ""))
+	var is_v_type: bool = eng_id.contains("v8") or eng_id.contains("v10") or eng_id.contains("w16") or eng_model_s.contains("v8")
+	var is_i6: bool = eng_id.contains("rb26") or eng_id.contains("2jz") or eng_model_s.contains("i6")
+
+	# Підрамник / опори двигуна
+	_add_prim_box(bay_root, Vector3(0.0, bay_y_lo + 0.02, ez), Vector3(bay_w * 0.88, 0.035, 0.52), dark_m)
+	for sx_m: float in [-1.0, 1.0]:
+		_add_prim_box(bay_root, Vector3(sx_m * bay_w * 0.42, ey - 0.02, ez), Vector3(0.045, 0.22, 0.58), dark_m)
+
+	if not is_v_type:
+		# Рядний мотор (I4 / I6): картер, блок, ГБЦ, клапанна кришка DOHC, котушки, ресивер з раннерами, колектор
+		var blk_len: float = 0.52 if is_i6 else 0.40
+		var cyl_cnt: int = 6 if is_i6 else 4
+		var vc_mat: Material = red_m if (is_i6 or eng_id != "eng_stock") else alu_m
+		_add_prim_box(bay_root, Vector3(0.0, bay_y_lo + 0.05, ez), Vector3(0.22, 0.08, blk_len * 0.94), dark_m)
+		_add_prim_box(bay_root, Vector3(0.0, ey - 0.02, ez), Vector3(0.21, 0.16, blk_len), alu_m)
+		_add_prim_box(bay_root, Vector3(0.0, ey + 0.09, ez), Vector3(0.23, 0.075, blk_len * 1.02), alu_m)
+		_add_prim_box(bay_root, Vector3(0.0, minf(bay_y_top - 0.035, ey + 0.155), ez), Vector3(0.22, 0.055, blk_len * 0.98), vc_mat)
+		_add_prim_box(bay_root, Vector3(0.0, minf(bay_y_top - 0.015, ey + 0.182), ez), Vector3(0.065, 0.016, blk_len * 0.92), carb_m)
+		_add_prim_cyl(bay_root, Vector3(0.05, minf(bay_y_top - 0.005, ey + 0.192), ez + blk_len * 0.36), 0.024, 0.024, 0.018, gold_m, Vector3.ZERO, 12)
+		# Шківи ГРМ та ремінь спереду
+		var fz_p: float = ez + blk_len * 0.52
+		_add_prim_cyl(bay_root, Vector3(-0.045, ey + 0.13, fz_p), 0.036, 0.036, 0.022, gold_m, Vector3(90.0, 0.0, 0.0), 14)
+		_add_prim_cyl(bay_root, Vector3(0.045, ey + 0.13, fz_p), 0.036, 0.036, 0.022, gold_m, Vector3(90.0, 0.0, 0.0), 14)
+		_add_prim_cyl(bay_root, Vector3(0.0, ey - 0.05, fz_p), 0.046, 0.046, 0.024, dark_m, Vector3(90.0, 0.0, 0.0), 14)
+		_add_prim_box(bay_root, Vector3(0.0, ey + 0.04, fz_p - 0.002), Vector3(0.11, 0.18, 0.016), rub_m)
+		# Впускний ресивер зліва (-X) + раннери + дросель
+		var plen_x: float = -0.20
+		_add_prim_cyl(bay_root, Vector3(plen_x, ey + 0.09, ez), 0.048, 0.048, blk_len * 0.88, alu_m, Vector3(90.0, 0.0, 0.0), 14)
+		_add_prim_cyl(bay_root, Vector3(plen_x, ey + 0.09, ez + blk_len * 0.48), 0.036, 0.038, 0.06, chr_m, Vector3(90.0, 0.0, 0.0), 12)
+		for ci: int in range(cyl_cnt):
+			var t_c: float = (float(ci) / float(maxi(1, cyl_cnt - 1))) - 0.5
+			var rz: float = ez + t_c * (blk_len * 0.78)
+			_add_tube_between(bay_root, Vector3(-0.10, ey + 0.10, rz), Vector3(plen_x + 0.02, ey + 0.09, rz), 0.018, alu_m, 8)
+			_add_tube_between(bay_root, Vector3(0.10, ey + 0.07, rz), Vector3(0.19, ey + 0.01, ez), 0.017, chr_m, 8)
+	else:
+		# V-подібний мотор (V8 / V10 / W16): розвал блоку, 2 ГБЦ під кутом 45°, клапанні кришки, центральний впуск, колектори
+		var v_len: float = 0.54 if eng_id.contains("w16") else (0.48 if eng_id.contains("v10") else 0.44)
+		var v_banks: int = 5 if eng_id.contains("v10") else 4
+		_add_prim_box(bay_root, Vector3(0.0, bay_y_lo + 0.05, ez), Vector3(0.26, 0.08, v_len * 0.92), dark_m)
+		_add_prim_box(bay_root, Vector3(0.0, ey - 0.02, ez), Vector3(0.25, 0.15, v_len), alu_m)
+		for sx_v: float in [-1.0, 1.0]:
+			_add_prim_box(bay_root, Vector3(sx_v * 0.135, ey + 0.07, ez), Vector3(0.13, 0.09, v_len * 0.98), alu_m, Vector3(0.0, 0.0, -sx_v * 38.0))
+			_add_prim_box(bay_root, Vector3(sx_v * 0.175, minf(bay_y_top - 0.04, ey + 0.115), ez), Vector3(0.115, 0.055, v_len * 0.95), red_m, Vector3(0.0, 0.0, -sx_v * 38.0))
+			for bi_v: int in range(v_banks):
+				var tz: float = ez + ((float(bi_v) / float(maxi(1, v_banks - 1))) - 0.5) * (v_len * 0.78)
+				_add_tube_between(bay_root, Vector3(sx_v * 0.21, ey + 0.05, tz), Vector3(sx_v * 0.26, ey - 0.03, ez), 0.017, chr_m, 8)
+		if not bool(specs.get("hood_charger", false)):
+			_add_prim_box(bay_root, Vector3(0.0, minf(bay_y_top - 0.035, ey + 0.125), ez), Vector3(0.20, 0.07, v_len * 0.88), carb_m)
+			_add_prim_cyl(bay_root, Vector3(0.0, minf(bay_y_top - 0.03, ey + 0.13), ez + v_len * 0.48), 0.040, 0.042, 0.06, chr_m, Vector3(90.0, 0.0, 0.0), 12)
+		var fz_v: float = ez + v_len * 0.52
+		_add_prim_cyl(bay_root, Vector3(0.0, ey - 0.04, fz_v), 0.052, 0.052, 0.026, dark_m, Vector3(90.0, 0.0, 0.0), 14)
+		_add_prim_cyl(bay_root, Vector3(-0.11, ey + 0.04, fz_v), 0.034, 0.034, 0.024, chr_m, Vector3(90.0, 0.0, 0.0), 12)
+		_add_prim_cyl(bay_root, Vector3(0.11, ey + 0.04, fz_v), 0.034, 0.034, 0.024, chr_m, Vector3(90.0, 0.0, 0.0), 12)
+
+	# Турбіна / Twin-Turbo + конусний нульовик + пайпінг (або атмосферний впуск із фільтром)
+	var trb_y: float = minf(bay_y_top - 0.07, ey + 0.06)
+	var trb_x: float = minf(bay_w * 0.34, 0.27)
+	if btype_s == "turbo" or btype_s == "twin_turbo":
+		var sides_t: Array = [-1.0, 1.0] if btype_s == "twin_turbo" else [1.0]
+		for st_var: Variant in sides_t:
+			var sxt: float = float(st_var)
+			var tx_p: float = sxt * trb_x
+			var tz_p: float = clampf(ez + 0.12, min_z + 0.35, max_z - 0.36)
+			# Холодна алюмінієва та гаряча темна улитки + синя муфта + червоний конусний нульовик
+			_add_prim_cyl(bay_root, Vector3(tx_p, trb_y, tz_p), 0.058, 0.058, 0.046, alu_m, Vector3(90.0, 0.0, 0.0), 14)
+			_add_prim_cyl(bay_root, Vector3(tx_p, trb_y, tz_p - 0.048), 0.054, 0.054, 0.044, dark_m, Vector3(90.0, 0.0, 0.0), 14)
+			_add_prim_cyl(bay_root, Vector3(tx_p, trb_y, tz_p + 0.065), 0.034, 0.046, 0.075, red_m, Vector3(90.0, 0.0, 0.0), 12)
+			var ic_dest: Vector3 = Vector3(sxt * minf(bay_w * 0.38, 0.30), bay_y_lo + 0.08, clampf(max_z - 0.26, ez + 0.18, max_z - 0.18))
+			_add_tube_between(bay_root, Vector3(tx_p, trb_y - 0.03, tz_p + 0.01), ic_dest, 0.020, chr_m, 8)
+			_add_prim_cyl(bay_root, (Vector3(tx_p, trb_y - 0.03, tz_p + 0.01) + ic_dest) * 0.5, 0.024, 0.024, 0.042, sil_m, Vector3(40.0, 0.0, 0.0), 10)
+		var in_p0: Vector3 = Vector3(-minf(bay_w * 0.36, 0.28), bay_y_lo + 0.10, clampf(max_z - 0.28, ez + 0.16, max_z - 0.18))
+		var in_p1: Vector3 = Vector3(-0.14 if not is_v_type else 0.0, minf(bay_y_top - 0.05, ey + 0.11), ez + 0.20)
+		_add_tube_between(bay_root, in_p0, in_p1, 0.021, chr_m, 8)
+	elif not bool(specs.get("hood_charger", false)):
+		var af_pos: Vector3 = Vector3(-minf(bay_w * 0.34, 0.28), trb_y, clampf(ez + 0.22, min_z + 0.35, max_z - 0.30))
+		_add_tube_between(bay_root, Vector3(-0.12 if not is_v_type else 0.0, ey + 0.10, ez + 0.20), af_pos, 0.024, alu_m, 8)
+		_add_prim_cyl(bay_root, af_pos, 0.040, 0.054, 0.095, red_m, Vector3(90.0, 20.0, 0.0), 12)
+
+	# Передній радіатор охолодження з 2 вентиляторами, патрубками, акумулятором і розпіркою стаканів (для передньомоторних і середньомоторних у передньому відсіку)
+	if not is_rear_eng:
+		var rad_z: float = clampf(max_z - 0.24, ez + 0.28, max_z - 0.16)
+		var rad_w: float = minf(bay_w * 0.82, 0.68)
+		var rad_h: float = clampf(bay_y_top - bay_y_lo - 0.06, 0.18, 0.30)
+		var rad_y: float = bay_y_lo + rad_h * 0.5 + 0.02
+		_add_prim_box(bay_root, Vector3(0.0, rad_y, rad_z), Vector3(rad_w, rad_h, 0.042), fmic_m)
+		_add_prim_box(bay_root, Vector3(0.0, rad_y + rad_h * 0.5, rad_z), Vector3(rad_w + 0.02, 0.024, 0.052), alu_m)
+		for fx_s: float in [-0.16, 0.16]:
+			if absf(fx_s) < rad_w * 0.42:
+				_add_prim_cyl(bay_root, Vector3(fx_s, rad_y, rad_z - 0.028), rad_h * 0.38, rad_h * 0.38, 0.018, dark_m, Vector3(90.0, 0.0, 0.0), 14)
+		_add_tube_between(bay_root, Vector3(0.06, ey + 0.10, ez + 0.18), Vector3(rad_w * 0.32, rad_y + rad_h * 0.36, rad_z - 0.02), 0.016, rub_m, 8)
+		# Акумулятор та бачок охолоджуючої рідини
+		var bat_x: float = -bay_w * 0.38
+		var bat_z: float = clampf(ez - 0.16, cz + 0.22, max_z - 0.34)
+		_add_prim_box(bay_root, Vector3(bat_x, bay_y_lo + 0.09, bat_z), Vector3(0.15, 0.14, 0.21), dark_m)
+		_add_prim_box(bay_root, Vector3(bat_x, bay_y_lo + 0.165, bat_z), Vector3(0.155, 0.016, 0.215), red_m)
+		_add_prim_cyl(bay_root, Vector3(bay_w * 0.38, bay_y_lo + 0.11, bat_z), 0.048, 0.048, 0.15, sil_m, Vector3.ZERO, 12)
+		# Верхня розпірка стаканів (Strut Tower Bar)
+		if not bool(specs.get("hood_charger", false)):
+			var sb_y: float = bay_y_top - 0.018
+			var sb_z: float = clampf(ez - 0.04, cz + 0.26, max_z - 0.38)
+			for sx_sb: float in [-1.0, 1.0]:
+				_add_prim_cyl(bay_root, Vector3(sx_sb * bay_w * 0.42, sb_y - 0.015, sb_z), 0.058, 0.062, 0.024, red_m, Vector3.ZERO, 12)
+			_add_tube_between(bay_root, Vector3(-bay_w * 0.42, sb_y, sb_z), Vector3(bay_w * 0.42, sb_y, sb_z), 0.014, alu_m, 8)
+
+	# --- B. Салон: 2 анатомічні гоночні ковші (або 1 при полегшенні) + 4-точкові ремені + спортивне кермо + балон NOS ---
+	var cab_root: Node3D = Node3D.new()
+	cab_root.name = "ProceduralRacingCabin"
+	_styling_root.add_child(cab_root)
+
+	var ch_id: String = str(specs.get("chassis_id", "ch_stock"))
+	var single_seat: bool = (ch_id == "ch_promod" or ch_id == "ch_carbon" or w < 1.35)
+	var seat_x_off: float = clampf(w * 0.19, 0.24, 0.36)
+	var seat_y0: float = maxf(0.20, bb.position.y + 0.07)
+	var seat_z0: float = cz - bb.size.z * 0.04
+	var max_seat_top: float = bb.position.y + bb.size.y * 0.76
+	var back_h: float = clampf(max_seat_top - (seat_y0 + 0.14), 0.38, 0.54)
+
+	var seat_sides: Array = [-1.0] if single_seat else [-1.0, 1.0]
+	for ss_var: Variant in seat_sides:
+		var sxs: float = float(ss_var)
+		var sx_pos: float = 0.0 if (w < 1.25) else (sxs * seat_x_off)
+		var s_node: Node3D = Node3D.new()
+		s_node.position = Vector3(sx_pos, seat_y0, seat_z0)
+		cab_root.add_child(s_node)
+
+		# Салазки + нижня подушка + високі бічні валики підтримки стегон
+		_add_prim_box(s_node, Vector3(-0.14, 0.018, 0.02), Vector3(0.03, 0.032, 0.44), dark_m)
+		_add_prim_box(s_node, Vector3(0.14, 0.018, 0.02), Vector3(0.03, 0.032, 0.44), dark_m)
+		_add_prim_box(s_node, Vector3(0.0, 0.055, 0.05), Vector3(0.34, 0.065, 0.42), pack_m, Vector3(5.0, 0.0, 0.0))
+		for bx_l: float in [-0.175, 0.175]:
+			_add_prim_box(s_node, Vector3(bx_l, 0.095, 0.05), Vector3(0.052, 0.105, 0.42), pack_m, Vector3(5.0, 0.0, -bx_l * 45.0))
+
+		# Нахилена спинка ковша + бічні крила підтримки ребер і плечей + підголівник з вікнами під ремені
+		var back_piv: Node3D = Node3D.new()
+		back_piv.position = Vector3(0.0, 0.075, -0.14)
+		back_piv.rotation_degrees = Vector3(-15.0, 0.0, 0.0)
+		s_node.add_child(back_piv)
+
+		_add_prim_box(back_piv, Vector3(0.0, back_h * 0.50, -0.022), Vector3(0.35, back_h, 0.042), carb_m)
+		_add_prim_box(back_piv, Vector3(0.0, back_h * 0.46, 0.008), Vector3(0.31, back_h * 0.88, 0.045), pack_m)
+		for wx: float in [-0.175, 0.175]:
+			var sgn_w: float = 1.0 if wx > 0.0 else -1.0
+			_add_prim_box(back_piv, Vector3(wx, back_h * 0.36, 0.055), Vector3(0.046, back_h * 0.62, 0.13), pack_m, Vector3(0.0, -sgn_w * 24.0, 0.0))
+			_add_prim_box(back_piv, Vector3(wx * 1.06, back_h * 0.72, 0.065), Vector3(0.044, back_h * 0.24, 0.15), pack_m, Vector3(0.0, -sgn_w * 28.0, 0.0))
+		# Підголівник та 2 прорізи під ремені з червоною окантовкою
+		_add_prim_box(back_piv, Vector3(0.0, back_h + 0.075, 0.005), Vector3(0.24, 0.15, 0.062), pack_m)
+		for hx: float in [-0.075, 0.075]:
+			_add_prim_box(back_piv, Vector3(hx, back_h * 0.80, 0.032), Vector3(0.052, 0.036, 0.016), dark_m)
+			# 4-точкові червоні гоночні ремені безпеки + центральний замок
+			_add_prim_box(back_piv, Vector3(hx * 0.92, back_h * 0.44, 0.038), Vector3(0.044, back_h * 0.72, 0.012), red_m)
+		_add_prim_cyl(back_piv, Vector3(0.0, back_h * 0.14, 0.046), 0.028, 0.028, 0.016, alu_m, Vector3(90.0, 0.0, 0.0), 10)
+		for lx_b: float in [-0.14, 0.14]:
+			_add_prim_box(s_node, Vector3(lx_b * 0.6, 0.095, 0.02), Vector3(0.11, 0.012, 0.040), red_m, Vector3(0.0, 0.0, -lx_b * 65.0))
+
+	# Рульова колонка + кругле спортивне 3-спицеве кермо з червоною нульовою міткою зверху
+	var drv_x: float = 0.0 if (w < 1.25) else -seat_x_off
+	var sw_y: float = clampf(seat_y0 + back_h * 0.68, bb.position.y + 0.38, max_seat_top - 0.08)
+	var sw_z: float = seat_z0 + 0.38
+	_add_tube_between(cab_root, Vector3(drv_x, sw_y - 0.11, sw_z + 0.24), Vector3(drv_x, sw_y, sw_z), 0.024, dark_m, 10)
+	var sw_piv: Node3D = Node3D.new()
+	sw_piv.position = Vector3(drv_x, sw_y, sw_z)
+	sw_piv.rotation_degrees = Vector3(-22.0, 0.0, 0.0)
+	cab_root.add_child(sw_piv)
+	_add_prim_torus(sw_piv, Vector3.ZERO, 0.125, 0.162, pack_m, Vector3(90.0, 0.0, 0.0), 24, 10)
+	_add_prim_torus(sw_piv, Vector3(0.0, 0.143, 0.0), 0.016, 0.023, red_m, Vector3(0.0, 0.0, 90.0), 10, 8)
+	_add_prim_cyl(sw_piv, Vector3.ZERO, 0.042, 0.046, 0.032, dark_m, Vector3(90.0, 0.0, 0.0), 12)
+	_add_prim_cyl(sw_piv, Vector3(0.0, 0.0, -0.017), 0.018, 0.018, 0.008, red_m, Vector3(90.0, 0.0, 0.0), 10)
+	for sp_ang: float in [0.0, 180.0, -90.0]:
+		var ar: float = deg_to_rad(sp_ang)
+		_add_tube_between(sw_piv, Vector3(cos(ar) * 0.035, sin(ar) * 0.035, 0.0), Vector3(cos(ar) * 0.135, sin(ar) * 0.135, -0.008), 0.012, alu_m, 6)
+
+	# Синій глянцевий балон NOS у салоні/багажнику при встановленій закисі азоту
+	if float(specs.get("nos_hp", 0.0)) > 0.0 or not str(specs.get("nos_model", "")).is_empty():
+		var nb_x: float = seat_x_off * 0.85 if single_seat else 0.0
+		var nb_z: float = seat_z0 + 0.04 if single_seat else clampf(seat_z0 - 0.52, min_z + 0.35, cz - 0.18)
+		var nb_piv: Node3D = Node3D.new()
+		nb_piv.position = Vector3(nb_x, seat_y0 + 0.11, nb_z)
+		nb_piv.rotation_degrees = Vector3(76.0, 0.0, 0.0)
+		cab_root.add_child(nb_piv)
+		_add_prim_cyl(nb_piv, Vector3.ZERO, 0.072, 0.072, 0.36, nos_blue_m, Vector3.ZERO, 16)
+		_add_prim_cyl(nb_piv, Vector3(0.0, 0.20, 0.0), 0.034, 0.070, 0.06, nos_blue_m, Vector3.ZERO, 14)
+		_add_prim_cyl(nb_piv, Vector3(0.0, 0.25, 0.0), 0.018, 0.022, 0.055, gold_m, Vector3.ZERO, 10)
+		_add_prim_cyl(nb_piv, Vector3(0.0, 0.08, 0.0), 0.076, 0.076, 0.024, chr_m, Vector3.ZERO, 14)
+		_add_prim_cyl(nb_piv, Vector3(0.0, -0.08, 0.0), 0.076, 0.076, 0.024, chr_m, Vector3.ZERO, 14)
 
 func _update_internal_part_visibility(xray_on: bool, highlight_category: String) -> void:
 	var inspecting_internals: bool = xray_on and ENGINE_INTERNAL_CATS.has(highlight_category)
@@ -1884,9 +2069,6 @@ func set_xray_mode(enabled: bool, highlight_category: String = "") -> void:
 		_filler_root.visible = not enabled
 	if _styling_root != null and is_instance_valid(_styling_root):
 		_styling_root.visible = true
-	for xl: OmniLight3D in _xray_lights:
-		if is_instance_valid(xl):
-			xl.visible = enabled
 
 	for cat_key: Variant in part_nodes.keys():
 		var cat: String = str(cat_key)
