@@ -686,6 +686,87 @@ func _build_track_geometry() -> void:
 		checkpoint_indices.append(m - 2)
 		checkpoint_meshes.append(null)
 
+	_build_simready_circuit_props(theme, rail_off)
+
+func _build_simready_circuit_props(theme: String, rail_off: float) -> void:
+	var sr: Node3D = Node3D.new()
+	sr.name = "SimReadyCircuitProps"
+	track_root.add_child(sr)
+	var m: int = spline_pts.size()
+	if m < 6:
+		return
+	var step: int = maxi(8, int(float(m) / 18.0))
+	var idx: int = 2
+	var k: int = 0
+	while idx < m - 2:
+		var p0: Vector3 = spline_pts[idx]
+		var p1: Vector3 = spline_pts[(idx + 1) % m]
+		var fwd: Vector3 = p1 - p0
+		fwd.y = 0.0
+		if fwd.length_squared() < 0.001:
+			idx += step
+			continue
+		fwd = fwd.normalized()
+		var right: Vector3 = Vector3(fwd.z, 0.0, -fwd.x)
+		var yaw: float = rad_to_deg(atan2(fwd.x, fwd.z))
+		var side: float = -1.0 if (k % 2 == 0) else 1.0
+		var base_pos: Vector3 = p0 + right * (side * (rail_off + 3.4))
+		base_pos.y = 0.0
+
+		if theme == "docks":
+			var slot: int = k % 5
+			if slot == 0:
+				SimReadyLoader.spawn_prop(sr, "prop_forklift_orange.glb", base_pos + right * (side * 1.4), Vector3(0.0, yaw + 25.0, 0.0), 2.25, "y", 280.0, false)
+				SimReadyLoader.spawn_prop(sr, "prop_pallet_stack.glb", base_pos + fwd * 3.0, Vector3(0.0, yaw, 0.0), 1.30, "y", 160.0, false)
+			elif slot == 1:
+				SimReadyLoader.spawn_prop(sr, "prop_crate_plywood_b.glb", base_pos, Vector3(0.0, yaw, 0.0), 1.35, "y", 220.0, false)
+				SimReadyLoader.spawn_prop(sr, "prop_crate_blue.glb", base_pos + Vector3(0.0, 1.35, 0.0), Vector3(0.0, yaw + 12.0, 0.0), 0.45, "y", 120.0, false)
+				SimReadyLoader.spawn_prop(sr, "prop_drum_blue.glb", base_pos + fwd * 2.1, Vector3.ZERO, 0.92, "y", 110.0, false)
+			elif slot == 2:
+				SimReadyLoader.spawn_prop(sr, "prop_forklift_blue.glb", base_pos + right * (side * 1.5), Vector3(0.0, yaw - 35.0, 0.0), 2.25, "y", 280.0, false)
+				SimReadyLoader.spawn_prop(sr, "prop_ibc_tank.glb", base_pos - fwd * 2.4, Vector3(0.0, yaw, 0.0), 1.20, "y", 180.0, false)
+			elif slot == 3:
+				SimReadyLoader.spawn_prop(sr, "prop_barrier_fence_a.glb", base_pos - right * (side * 1.2), Vector3(0.0, yaw + 90.0, 0.0), 1.20, "y", 130.0, false)
+				SimReadyLoader.spawn_prop(sr, "prop_pallet_jack.glb", base_pos + fwd * 2.2, Vector3(0.0, yaw + 45.0, 0.0), 1.15, "y", 120.0, false)
+			else:
+				SimReadyLoader.spawn_prop(sr, "prop_drum_black.glb", base_pos, Vector3.ZERO, 0.92, "y", 110.0, false)
+				SimReadyLoader.spawn_prop(sr, "prop_drum_blue.glb", base_pos + fwd * 1.1, Vector3.ZERO, 0.92, "y", 110.0, false)
+				SimReadyLoader.spawn_prop(sr, "prop_crate_plywood_a.glb", base_pos + right * (side * 1.4), Vector3(0.0, yaw + 18.0, 0.0), 0.95, "y", 150.0, false)
+		elif theme == "day":
+			var ds: int = k % 4
+			if ds == 0:
+				SimReadyLoader.spawn_prop(sr, "prop_barrier_orange.glb", base_pos - right * (side * 1.0), Vector3(0.0, yaw + 90.0, 0.0), 0.95, "y", 130.0, false)
+				SimReadyLoader.spawn_prop(sr, "garage_tire_rack_a.glb", base_pos + right * (side * 1.5), Vector3(0.0, yaw, 0.0), 1.85, "y", 220.0, false)
+			elif ds == 1:
+				SimReadyLoader.spawn_prop(sr, "prop_barrier_fence_b.glb", base_pos - right * (side * 1.0), Vector3(0.0, yaw + 90.0, 0.0), 1.15, "y", 130.0, false)
+				SimReadyLoader.spawn_prop(sr, "garage_floodlight.glb", base_pos + right * (side * 1.2), Vector3(0.0, yaw - side * 90.0, 0.0), 2.1, "y", 180.0, false)
+			elif ds == 2:
+				SimReadyLoader.spawn_prop(sr, "garage_compressor.glb", base_pos + right * (side * 1.4), Vector3(0.0, yaw, 0.0), 1.2, "y", 140.0, false)
+				SimReadyLoader.spawn_prop(sr, "prop_drum_blue.glb", base_pos + fwd * 1.6, Vector3.ZERO, 0.92, "y", 110.0, false)
+			else:
+				SimReadyLoader.spawn_prop(sr, "prop_sign_warning.glb", base_pos - right * (side * 0.8), Vector3(0.0, yaw + 90.0, 0.0), 1.45, "y", 115.0, false)
+				SimReadyLoader.spawn_prop(sr, "tire_drag.glb", base_pos + fwd * 1.4, Vector3(90.0, yaw, 0.0), 0.72, "max", 100.0, false)
+		elif theme == "night" or theme == "touge" or theme == "autobahn":
+			var ns: int = k % 3
+			if ns == 0:
+				SimReadyLoader.spawn_prop(sr, "prop_barrier_orange.glb", base_pos - right * (side * 1.1), Vector3(0.0, yaw + 90.0, 0.0), 0.95, "y", 125.0, false)
+			elif ns == 1:
+				SimReadyLoader.spawn_prop(sr, "garage_floodlight.glb", base_pos, Vector3(0.0, yaw - side * 90.0, 0.0), 2.15, "y", 180.0, false)
+			else:
+				SimReadyLoader.spawn_prop(sr, "prop_sign_warning.glb", base_pos - right * (side * 0.9), Vector3(0.0, yaw + 90.0, 0.0), 1.45, "y", 115.0, false)
+				SimReadyLoader.spawn_prop(sr, "prop_drum_black.glb", base_pos + fwd * 1.5, Vector3.ZERO, 0.92, "y", 110.0, false)
+		else:
+			var cs: int = k % 3
+			if cs == 0:
+				SimReadyLoader.spawn_prop(sr, "prop_ibc_tank.glb", base_pos + right * (side * 1.2), Vector3(0.0, yaw, 0.0), 1.2, "y", 200.0, false)
+			elif cs == 1:
+				SimReadyLoader.spawn_prop(sr, "prop_crate_plywood_a.glb", base_pos, Vector3(0.0, yaw + 15.0, 0.0), 1.0, "y", 150.0, false)
+				SimReadyLoader.spawn_prop(sr, "prop_barrel_plastic.glb", base_pos + fwd * 1.5, Vector3.ZERO, 0.92, "y", 110.0, false)
+			else:
+				SimReadyLoader.spawn_prop(sr, "prop_barrier_orange.glb", base_pos - right * (side * 1.0), Vector3(0.0, yaw + 90.0, 0.0), 0.95, "y", 125.0, false)
+		idx += step
+		k += 1
+
 func _add_quad_uv(st: SurfaceTool, a: Vector3, b: Vector3, c: Vector3, d: Vector3, v0: float, v1: float) -> void:
 	st.set_uv(Vector2(0.0, v0))
 	st.add_vertex(a)

@@ -741,6 +741,66 @@ func _build_track_environment(map_id: String, track_len: float) -> void:
 	if finish_i % gate_step != 0:
 		_spawn_distance_arch(race_distance_m, true, red_mat)
 
+	_build_simready_track_props(map_id, strip_end)
+
+func _build_simready_track_props(map_id: String, strip_end: float) -> void:
+	var sr: Node3D = Node3D.new()
+	sr.name = "SimReadyTrackProps"
+	track_root.add_child(sr)
+	var edge_x: float = 15.0 if map_id == "airfield" else 11.4
+
+	# Стартовий паддок (поза бар'єрами, паралельно трасі)
+	if map_id == "drag_strip":
+		for sx: float in [-1.0, 1.0]:
+			var bx: float = sx * edge_x
+			SimReadyLoader.spawn_prop(sr, "prop_barrier_fence_a.glb", Vector3(bx, 0.0, -8.0), Vector3(0.0, 90.0, 0.0), 1.15, "y", 140.0, false)
+			SimReadyLoader.spawn_prop(sr, "prop_barrier_orange.glb", Vector3(bx, 0.0, 6.0), Vector3(0.0, 90.0, 0.0), 0.95, "y", 140.0, false)
+			SimReadyLoader.spawn_prop(sr, "garage_tire_rack_a.glb", Vector3(bx + sx * 2.4, 0.0, -2.0), Vector3(0.0, -sx * 90.0, 0.0), 1.85, "y", 220.0, false)
+			SimReadyLoader.spawn_prop(sr, "garage_floodlight.glb", Vector3(bx + sx * 1.4, 0.0, 14.0), Vector3(0.0, -sx * 70.0, 0.0), 2.1, "y", 180.0, false)
+		SimReadyLoader.spawn_prop(sr, "garage_compressor.glb", Vector3(-edge_x - 2.6, 0.0, 8.0), Vector3(0.0, 90.0, 0.0), 1.25, "y", 140.0, false)
+		SimReadyLoader.spawn_prop(sr, "prop_drum_blue.glb", Vector3(edge_x + 2.2, 0.0, 8.0), Vector3.ZERO, 0.92, "y", 115.0, false)
+		SimReadyLoader.spawn_prop(sr, "prop_drum_black.glb", Vector3(edge_x + 3.1, 0.0, 9.0), Vector3.ZERO, 0.92, "y", 115.0, false)
+		SimReadyLoader.spawn_prop(sr, "prop_sign_warning.glb", Vector3(-edge_x - 1.2, 0.0, 22.0), Vector3(0.0, 90.0, 0.0), 1.45, "y", 115.0, false)
+	elif map_id == "airfield":
+		SimReadyLoader.spawn_prop(sr, "prop_forklift_orange.glb", Vector3(-edge_x - 4.5, 0.0, 12.0), Vector3(0.0, 65.0, 0.0), 2.25, "y", 300.0, false)
+		SimReadyLoader.spawn_prop(sr, "prop_pallet_stack.glb", Vector3(-edge_x - 2.5, 0.0, 4.0), Vector3(0.0, 12.0, 0.0), 1.35, "y", 180.0, false)
+		SimReadyLoader.spawn_prop(sr, "prop_crate_plywood_b.glb", Vector3(edge_x + 3.0, 0.0, 6.0), Vector3(0.0, -15.0, 0.0), 1.25, "y", 220.0, false)
+		SimReadyLoader.spawn_prop(sr, "prop_ibc_tank.glb", Vector3(edge_x + 3.2, 0.0, 16.0), Vector3(0.0, 90.0, 0.0), 1.20, "y", 180.0, false)
+		SimReadyLoader.spawn_prop(sr, "garage_floodlight.glb", Vector3(-edge_x - 1.5, 0.0, 26.0), Vector3(0.0, 75.0, 0.0), 2.2, "y", 180.0, false)
+	elif map_id == "night_highway":
+		for sx: float in [-1.0, 1.0]:
+			SimReadyLoader.spawn_prop(sr, "prop_barrier_orange.glb", Vector3(sx * edge_x, 0.0, 4.0), Vector3(0.0, 90.0, 0.0), 0.95, "y", 130.0, false)
+			SimReadyLoader.spawn_prop(sr, "garage_floodlight.glb", Vector3(sx * (edge_x + 1.6), 0.0, 16.0), Vector3(0.0, -sx * 80.0, 0.0), 2.2, "y", 180.0, false)
+		SimReadyLoader.spawn_prop(sr, "prop_sign_warning.glb", Vector3(-edge_x - 1.0, 0.0, 28.0), Vector3(0.0, 90.0, 0.0), 1.5, "y", 115.0, false)
+	else:
+		SimReadyLoader.spawn_prop(sr, "prop_ibc_tank.glb", Vector3(-edge_x - 2.4, 0.0, 8.0), Vector3(0.0, 15.0, 0.0), 1.2, "y", 200.0, false)
+		SimReadyLoader.spawn_prop(sr, "prop_drum_fiber.glb", Vector3(edge_x + 2.0, 0.0, 6.0), Vector3.ZERO, 0.92, "y", 115.0, false)
+		SimReadyLoader.spawn_prop(sr, "prop_crate_plywood_a.glb", Vector3(edge_x + 2.8, 0.0, 14.0), Vector3(0.0, 22.0, 0.0), 0.95, "y", 150.0, false)
+		SimReadyLoader.spawn_prop(sr, "prop_barrier_orange.glb", Vector3(-edge_x - 0.8, 0.0, 22.0), Vector3(0.0, 90.0, 0.0), 0.95, "y", 130.0, false)
+
+	# Періодичний декор уздовж траси (обмежений крок для 60 FPS навіть на 2 км)
+	var step_z: float = maxf(95.0, strip_end / 10.0)
+	var z: float = 85.0
+	var idx: int = 0
+	while z < strip_end - 80.0:
+		var sx: float = -1.0 if (idx % 2 == 0) else 1.0
+		var px: float = sx * (edge_x + 1.8)
+		if map_id == "drag_strip":
+			var prop_n: String = "prop_barrier_orange.glb" if (idx % 3 == 0) else ("prop_barrier_fence_b.glb" if (idx % 3 == 1) else "prop_drum_blue.glb")
+			var h: float = 0.95 if (idx % 3 != 1) else 1.15
+			SimReadyLoader.spawn_prop(sr, prop_n, Vector3(px, 0.0, z), Vector3(0.0, 90.0, 0.0), h, "y", 115.0, false)
+		elif map_id == "airfield":
+			var prop_a: String = "prop_crate_plywood_b.glb" if (idx % 3 == 0) else ("prop_pallet_stack.glb" if (idx % 3 == 1) else "prop_ibc_tank.glb")
+			SimReadyLoader.spawn_prop(sr, prop_a, Vector3(px + sx * 1.5, 0.0, z), Vector3(0.0, 15.0 * sx, 0.0), 1.30, "y", 240.0, false)
+		elif map_id == "night_highway":
+			var prop_h: String = "prop_barrier_orange.glb" if (idx % 2 == 0) else "prop_drum_black.glb"
+			SimReadyLoader.spawn_prop(sr, prop_h, Vector3(px, 0.0, z), Vector3(0.0, 90.0, 0.0), 0.95, "y", 110.0, false)
+		else:
+			var prop_d: String = "prop_crate_plywood_a.glb" if (idx % 2 == 0) else "prop_barrel_plastic.glb"
+			SimReadyLoader.spawn_prop(sr, prop_d, Vector3(px + sx * 1.2, 0.0, z), Vector3(0.0, 20.0 * sx, 0.0), 0.95, "y", 120.0, false)
+		z += step_z
+		idx += 1
+
 func _build_map_drag_strip(center_z: float, total_len: float, strip_end: float, pole_mat: Material) -> void:
 	# Процедурний PBR-асфальт із липкими гумовими доріжками старту VHT та розміткою
 	var road_pbr: ShaderMaterial = _make_pbr_road_mat(Color(0.12, 0.125, 0.14), 0.76, 0.92, 0, 6.8, 0.0, 0.12, 0.0)

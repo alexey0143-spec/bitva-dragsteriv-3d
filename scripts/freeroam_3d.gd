@@ -364,6 +364,50 @@ func _build_map(map_id: String) -> void:
 			ri += 1
 		_add_mm(map_root, Vector3(22.0, 16.0, 28.0), rkm, rx)
 
+	_build_simready_freeroam_props(map_id)
+
+func _build_simready_freeroam_props(map_id: String) -> void:
+	var sr: Node3D = Node3D.new()
+	sr.name = "SimReadyFreeroamProps"
+	map_root.add_child(sr)
+	if map_id == "drag_strip":
+		for zi: int in range(-2, 4):
+			var z: float = float(zi) * 48.0
+			SimReadyLoader.spawn_prop(sr, "prop_barrier_orange.glb", Vector3(-16.5, 0.0, z), Vector3(0.0, 90.0, 0.0), 0.95, "y", 130.0, false)
+			SimReadyLoader.spawn_prop(sr, "prop_barrier_fence_a.glb", Vector3(16.5, 0.0, z + 12.0), Vector3(0.0, 90.0, 0.0), 1.15, "y", 130.0, false)
+		SimReadyLoader.spawn_prop(sr, "garage_tire_rack_a.glb", Vector3(-20.0, 0.0, -10.0), Vector3(0.0, 90.0, 0.0), 1.85, "y", 220.0, false)
+		SimReadyLoader.spawn_prop(sr, "garage_tool_chest.glb", Vector3(-20.5, 0.0, -4.0), Vector3(0.0, 90.0, 0.0), 1.48, "y", 160.0, false)
+		SimReadyLoader.spawn_prop(sr, "garage_compressor.glb", Vector3(-20.5, 0.0, 2.0), Vector3(0.0, 90.0, 0.0), 1.25, "y", 150.0, false)
+		SimReadyLoader.spawn_prop(sr, "prop_trash_bin.glb", Vector3(18.5, 0.0, 0.0), Vector3.ZERO, 0.95, "y", 110.0, false)
+		SimReadyLoader.spawn_prop(sr, "prop_sign_warning.glb", Vector3(18.0, 0.0, 24.0), Vector3(0.0, -90.0, 0.0), 1.45, "y", 115.0, false)
+		SimReadyLoader.spawn_prop(sr, "garage_floodlight.glb", Vector3(-19.0, 0.0, 16.0), Vector3(0.0, 75.0, 0.0), 2.15, "y", 180.0, false)
+	elif map_id == "airfield":
+		SimReadyLoader.spawn_prop(sr, "prop_forklift_orange.glb", Vector3(-22.0, 0.0, -25.0), Vector3(0.0, 45.0, 0.0), 2.25, "y", 300.0, false)
+		SimReadyLoader.spawn_prop(sr, "prop_forklift_blue.glb", Vector3(-22.0, 0.0, 75.0), Vector3(0.0, 115.0, 0.0), 2.25, "y", 300.0, false)
+		for hz: float in [-45.0, 22.0, 140.0]:
+			SimReadyLoader.spawn_prop(sr, "prop_pallet_stack.glb", Vector3(-21.0, 0.0, hz), Vector3(0.0, 10.0, 0.0), 1.35, "y", 190.0, false)
+			SimReadyLoader.spawn_prop(sr, "prop_crate_plywood_b.glb", Vector3(-21.5, 0.0, hz + 5.0), Vector3(0.0, -12.0, 0.0), 1.30, "y", 220.0, false)
+			SimReadyLoader.spawn_prop(sr, "prop_ibc_tank.glb", Vector3(22.0, 0.0, hz + 8.0), Vector3(0.0, 90.0, 0.0), 1.20, "y", 200.0, false)
+		SimReadyLoader.spawn_prop(sr, "prop_pallet_jack.glb", Vector3(-20.0, 0.0, 32.0), Vector3(0.0, 75.0, 0.0), 1.15, "y", 120.0, false)
+		SimReadyLoader.spawn_prop(sr, "prop_drum_blue.glb", Vector3(21.0, 0.0, 48.0), Vector3.ZERO, 0.92, "y", 110.0, false)
+		SimReadyLoader.spawn_prop(sr, "prop_drum_black.glb", Vector3(22.2, 0.0, 49.0), Vector3.ZERO, 0.92, "y", 110.0, false)
+	elif map_id == "night_highway":
+		for zi: int in range(-3, 4):
+			var z: float = float(zi) * 65.0
+			SimReadyLoader.spawn_prop(sr, "prop_barrier_orange.glb", Vector3(-16.5, 0.0, z), Vector3(0.0, 90.0, 0.0), 0.95, "y", 125.0, false)
+			SimReadyLoader.spawn_prop(sr, "garage_floodlight.glb", Vector3(17.5, 0.0, z + 20.0), Vector3(0.0, -85.0, 0.0), 2.2, "y", 180.0, false)
+		SimReadyLoader.spawn_prop(sr, "prop_sign_warning.glb", Vector3(-17.5, 0.0, 30.0), Vector3(0.0, 90.0, 0.0), 1.5, "y", 115.0, false)
+		SimReadyLoader.spawn_prop(sr, "prop_waste_bin.glb", Vector3(17.0, 0.0, -12.0), Vector3.ZERO, 0.95, "y", 110.0, false)
+		SimReadyLoader.spawn_prop(sr, "prop_barrier_gate.glb", Vector3(-19.0, 0.0, -30.0), Vector3(0.0, 90.0, 0.0), 1.3, "y", 150.0, false)
+	else:
+		for zi: int in range(-2, 4):
+			var z: float = float(zi) * 70.0
+			SimReadyLoader.spawn_prop(sr, "prop_crate_plywood_a.glb", Vector3(-18.5, 0.0, z), Vector3(0.0, 18.0, 0.0), 1.0, "y", 150.0, false)
+			SimReadyLoader.spawn_prop(sr, "prop_barrel_plastic.glb", Vector3(18.5, 0.0, z + 18.0), Vector3.ZERO, 0.92, "y", 115.0, false)
+		SimReadyLoader.spawn_prop(sr, "prop_ibc_tank.glb", Vector3(-20.0, 0.0, 22.0), Vector3(0.0, 15.0, 0.0), 1.2, "y", 200.0, false)
+		SimReadyLoader.spawn_prop(sr, "prop_handtruck.glb", Vector3(-19.0, 0.0, 25.0), Vector3(0.0, 65.0, 0.0), 1.25, "y", 110.0, false)
+		SimReadyLoader.spawn_prop(sr, "prop_sign_warning.glb", Vector3(17.5, 0.0, -8.0), Vector3(0.0, -90.0, 0.0), 1.45, "y", 115.0, false)
+
 func _build_ui() -> void:
 	ui_layer = CanvasLayer.new()
 	ui_layer.layer = 10
