@@ -33,6 +33,8 @@ var _is_detailed_glb: bool = false
 var _is_fallback_car: bool = false
 var _paint_targets: Array[Dictionary] = []
 var _paint_targets_built: bool = false
+var _orig_surface_mats: Dictionary = {}
+var _orig_surface_overrides: Dictionary = {}
 var _filler_root: Node3D = null
 var _internal_bay_root: Node3D = null
 var _blob_shadow: MeshInstance3D = null
@@ -317,6 +319,8 @@ func build_car(specs: Dictionary) -> void:
 	_is_fallback_car = false
 	_paint_targets.clear()
 	_paint_targets_built = false
+	_orig_surface_mats.clear()
+	_orig_surface_overrides.clear()
 	car_root = null
 
 	car_root = Node3D.new()
@@ -398,11 +402,13 @@ func build_car(specs: Dictionary) -> void:
 		_collect_meshes(glass_node, _cached_fx_list)
 		_collect_meshes(_cached_static_brakes, _cached_fx_list)
 		_enhance_materials(_cached_fx_list)
+		_cache_original_surface_materials(_cached_fx_list)
 		_cached_body_bb = _build_filler(body_node, model_path)
 	else:
 		for mi_ext: MeshInstance3D in raw_meshes:
 			mi_ext.gi_mode = GeometryInstance3D.GI_MODE_DISABLED
 			_cached_fx_list.append(mi_ext)
+		_cache_original_surface_materials(_cached_fx_list)
 
 	# Повний список мешів авто та їхніх оригінальних material_override для чистого X-Ray
 	_all_car_meshes.clear()
@@ -555,15 +561,16 @@ func _rebuild_dynamic_mods(specs: Dictionary) -> void:
 			_disable_shadows_list(wheel_list)
 			part_nodes["tires"] = wheel_list
 
-	if not _cached_fx_list.is_empty():
-		_apply_material_styling(_cached_fx_list)
-
 	_apply_stance_and_camber(ride_h, camber_rad, _cached_static_brakes)
 
 	var ch_list: Array[Node3D] = []
 	_build_aabb_styling_attachments(body_bb, model_path, specs, ch_list)
 	_disable_shadows(_styling_root)
 	part_nodes["chassis"] = ch_list
+
+	_paint_targets_built = false
+	if not _cached_fx_list.is_empty():
+		_apply_material_styling(_cached_fx_list)
 
 	set_night_headlights(_night_lights_on, _night_spot_on)
 	if _xray_active:
@@ -1128,6 +1135,130 @@ func _get_body_paint_material() -> StandardMaterial3D:
 	_configure_paint_finish(m, pcol, finish)
 	return m
 
+const PAINT_STOP_TOKENS: Dictionary = {
+	"wheel": true, "wheels": true, "rim": true, "rims": true, "tire": true, "tyre": true,
+	"tires": true, "tyres": true, "rubber": true, "tread": true, "brake": true, "caliper": true,
+	"rotor": true, "disc": true, "disk": true, "hub": true, "spoke": true, "lug": true,
+	"bolt": true, "nut": true, "koles": true, "koleso": true, "shin": true, "diski": true,
+	"glass": true, "window": true, "windshield": true, "windscreen": true, "visor": true,
+	"lens": true, "steklo": true,
+	"light": true, "lights": true, "lamp": true, "headlight": true, "taillight": true,
+	"blinker": true, "signal": true, "led": true, "neon": true, "fara": true, "fonar": true,
+	"optic": true, "bulb": true, "fog": true, "reflector": true,
+	"interior": true, "interier": true, "int": true, "cabin": true, "cockpit": true,
+	"salon": true, "seat": true, "seats": true, "dash": true, "dashboard": true,
+	"steering": true, "steer": true, "pedal": true, "gear": true, "shifter": true,
+	"console": true, "carpet": true, "floor": true, "headliner": true, "gauge": true,
+	"speedo": true, "screen": true, "rollcage": true, "rollbar": true, "cage": true,
+	"karkas": true, "tube": true, "tubing": true, "harness": true, "belt": true, "doorcard": true,
+	"engine": true, "motor": true, "exhaust": true, "muffler": true, "pipe": true,
+	"tailpipe": true, "chassis": true, "frame": true, "underbody": true, "undercarriage": true,
+	"under": true, "bottom": true, "suspension": true, "spring": true, "shock": true,
+	"axle": true, "radiator": true, "intercooler": true, "grille": true, "grill": true,
+	"vent": true, "intake": true, "honeycomb": true, "strut": true, "brace": true,
+	"chrome": true, "chrom": true, "hrom": true, "aluminum": true, "steel": true,
+	"plastic": true, "trim": true, "molding": true, "seal": true, "gasket": true,
+	"wiper": true, "antenna": true, "badge": true, "logo": true, "emblem": true,
+	"decal": true, "sticker": true, "plate": true, "license": true, "carbon": true,
+	"shadow": true, "plane": true, "ground": true, "backdrop": true
+}
+
+const PAINT_BODY_TOKENS: Dictionary = {
+	"paint": true, "carpaint": true, "body": true, "bodywork": true, "carbody": true,
+	"exterior": true, "ext": true, "shell": true, "kuzov": true, "hood": true,
+	"bonnet": true, "door": true, "doors": true, "fender": true, "wing": true,
+	"roof": true, "trunk": true, "boot": true, "bumper": true, "skirt": true,
+	"spoiler": true, "lip": true, "quarter": true, "primary": true, "clearcoat": true,
+	"lacquer": true, "varnish": true
+}
+
+func _tokenize_name(t: String) -> Array:
+	var out: Array = []
+	if t.is_empty():
+		return out
+	var chunks: Array[String] = []
+	var cur: String = ""
+	var n: int = t.length()
+	for i: int in range(n):
+		var code: int = t.unicode_at(i)
+		var is_lat_up: bool = (code >= 65 and code <= 90)
+		var is_lat_lo: bool = (code >= 97 and code <= 122)
+		var is_cyr: bool = (code >= 0x0400 and code <= 0x04FF)
+		if is_lat_up or is_lat_lo or is_cyr:
+			cur += t[i]
+		else:
+			if not cur.is_empty():
+				chunks.append(cur)
+				cur = ""
+	if not cur.is_empty():
+		chunks.append(cur)
+
+	for ch: String in chunks:
+		var clen: int = ch.length()
+		var sub_start: int = 0
+		var had_split: bool = false
+		for j: int in range(1, clen):
+			var pc: int = ch.unicode_at(j - 1)
+			var cc: int = ch.unicode_at(j)
+			var p_lo: bool = (pc >= 97 and pc <= 122) or (pc >= 0x0430 and pc <= 0x044F) or pc == 0x0451 or pc == 0x0454 or pc == 0x0456 or pc == 0x0457
+			var p_up: bool = (pc >= 65 and pc <= 90) or (pc >= 0x0410 and pc <= 0x042F) or pc == 0x0401 or pc == 0x0404 or pc == 0x0406 or pc == 0x0407
+			var c_up: bool = (cc >= 65 and cc <= 90) or (cc >= 0x0410 and cc <= 0x042F) or cc == 0x0401 or cc == 0x0404 or cc == 0x0406 or cc == 0x0407
+			var n_lo: bool = false
+			if j + 1 < clen:
+				var nc: int = ch.unicode_at(j + 1)
+				n_lo = (nc >= 97 and nc <= 122) or (nc >= 0x0430 and nc <= 0x044F) or nc == 0x0451 or nc == 0x0454 or nc == 0x0456 or nc == 0x0457
+			if (p_lo and c_up) or (p_up and c_up and n_lo):
+				var piece: String = ch.substr(sub_start, j - sub_start).to_lower()
+				if not piece.is_empty() and not out.has(piece):
+					out.append(piece)
+				sub_start = j
+				had_split = true
+		var tail: String = ch.substr(sub_start, clen - sub_start).to_lower()
+		if not tail.is_empty() and not out.has(tail):
+			out.append(tail)
+		if had_split:
+			var whole: String = ch.to_lower()
+			if not out.has(whole):
+				out.append(whole)
+	return out
+
+func _surf_cache_key(mi: MeshInstance3D, surf_i: int) -> String:
+	return "%d:%d" % [mi.get_instance_id(), surf_i]
+
+func _cache_original_surface_materials(meshes: Array[MeshInstance3D]) -> void:
+	for mi: MeshInstance3D in meshes:
+		if mi == null or not is_instance_valid(mi) or mi.mesh == null:
+			continue
+		var sc: int = mi.mesh.get_surface_count()
+		for si: int in range(sc):
+			var sk: String = _surf_cache_key(mi, si)
+			if not _orig_surface_mats.has(sk):
+				_orig_surface_overrides[sk] = mi.get_surface_override_material(si)
+				_orig_surface_mats[sk] = mi.get_active_material(si)
+
+func _get_original_surface_mat(mi: MeshInstance3D, surf_i: int) -> Material:
+	if mi == null or mi.mesh == null:
+		return null
+	var sk: String = _surf_cache_key(mi, surf_i)
+	if _orig_surface_mats.has(sk):
+		return _orig_surface_mats[sk] as Material
+	var saved_ov: Material = mi.material_override
+	var had_xray_ov: bool = (saved_ov == _xray_mat and _xray_mat != null)
+	if had_xray_ov:
+		mi.material_override = null
+	_orig_surface_overrides[sk] = mi.get_surface_override_material(surf_i)
+	var act_m: Material = mi.get_active_material(surf_i)
+	if had_xray_ov:
+		mi.material_override = saved_ov
+	_orig_surface_mats[sk] = act_m
+	return act_m
+
+func _get_original_surface_override(mi: MeshInstance3D, surf_i: int) -> Material:
+	var sk: String = _surf_cache_key(mi, surf_i)
+	if _orig_surface_overrides.has(sk):
+		return _orig_surface_overrides[sk] as Material
+	return null
+
 func _is_ext_wheel_mesh(mi: MeshInstance3D) -> bool:
 	var cur: Node = mi
 	while cur != null and cur != car_root:
@@ -1137,10 +1268,12 @@ func _is_ext_wheel_mesh(mi: MeshInstance3D) -> bool:
 	return false
 
 func _is_ext_glass_target(mi_name: String, mat_name: String, base_mat: BaseMaterial3D) -> bool:
-	var lo: String = (mi_name + " " + mat_name).to_lower()
-	if lo.contains("glass") or lo.contains("window") or lo.contains("windshield") or lo.contains("windscreen") or lo.contains("tint"):
-		return true
-	if base_mat.transparency != BaseMaterial3D.TRANSPARENCY_DISABLED or base_mat.albedo_color.a < 0.95:
+	var toks: Array = _tokenize_name(mi_name + " " + mat_name)
+	for tv: Variant in toks:
+		var tk: String = str(tv)
+		if tk == "glass" or tk == "window" or tk == "windshield" or tk == "windscreen" or tk == "steklo":
+			return true
+	if base_mat.transparency != BaseMaterial3D.TRANSPARENCY_DISABLED or base_mat.albedo_color.a < 0.92:
 		return true
 	return false
 
@@ -1171,226 +1304,295 @@ func _compute_surface_aabb_in_car(mi: MeshInstance3D, surf_idx: int) -> AABB:
 		vi += step
 	return AABB(mn, mx - mn)
 
-func _collect_wheel_pivot_aabbs() -> Array[AABB]:
-	var out: Array[AABB] = []
+func _collect_excluded_paint_roots() -> Dictionary:
+	var roots: Dictionary = {}
 	for wn: Node3D in wheel_nodes:
-		if wn == null or not is_instance_valid(wn):
-			continue
-		var w_meshes: Array[MeshInstance3D] = []
-		_collect_valid_meshes(wn, w_meshes)
-		if w_meshes.is_empty():
-			continue
-		var wb: AABB = _compute_meshes_aabb_in(w_meshes, car_root)
-		if wb.size.length() > 0.05:
-			out.append(wb)
-	return out
+		if wn != null and is_instance_valid(wn):
+			roots[wn.get_instance_id()] = true
+	for wp: Dictionary in _wheel_pivots:
+		var st_v: Variant = wp.get("steer")
+		if st_v is Node and is_instance_valid(st_v):
+			roots[(st_v as Node).get_instance_id()] = true
+		var sp_v: Variant = wp.get("spin")
+		if sp_v is Node and is_instance_valid(sp_v):
+			roots[(sp_v as Node).get_instance_id()] = true
+	if _cached_stock_wheels != null and is_instance_valid(_cached_stock_wheels):
+		roots[_cached_stock_wheels.get_instance_id()] = true
+	if _cached_static_brakes != null and is_instance_valid(_cached_static_brakes):
+		roots[_cached_static_brakes.get_instance_id()] = true
+	for mp: Node3D in _mounted_parts:
+		if mp != null and is_instance_valid(mp):
+			roots[mp.get_instance_id()] = true
+	for emi: MeshInstance3D in engine_shell_meshes:
+		if emi != null and is_instance_valid(emi):
+			roots[emi.get_instance_id()] = true
+	if _internal_bay_root != null and is_instance_valid(_internal_bay_root):
+		roots[_internal_bay_root.get_instance_id()] = true
+	if _styling_root != null and is_instance_valid(_styling_root):
+		roots[_styling_root.get_instance_id()] = true
+	if _filler_root != null and is_instance_valid(_filler_root):
+		roots[_filler_root.get_instance_id()] = true
+	if _blob_shadow != null and is_instance_valid(_blob_shadow):
+		roots[_blob_shadow.get_instance_id()] = true
+	if _headlight_root != null and is_instance_valid(_headlight_root):
+		roots[_headlight_root.get_instance_id()] = true
+	for pk_var: Variant in part_nodes.keys():
+		var p_val: Variant = part_nodes[pk_var]
+		if p_val is Array:
+			for pn_var: Variant in (p_val as Array):
+				if pn_var is Node and is_instance_valid(pn_var):
+					roots[(pn_var as Node).get_instance_id()] = true
+	return roots
 
-func _is_surface_in_wheel_zone(s_aabb: AABB, wp_aabbs: Array[AABB]) -> bool:
-	var diag: float = s_aabb.size.length()
-	if diag < 0.005:
-		return false
-	var body_w: float = maxf(0.1, _cached_body_bb.size.x)
-	var body_h: float = maxf(0.1, _cached_body_bb.size.y)
-	var body_len: float = maxf(0.1, _cached_body_bb.size.z)
-	var cen: Vector3 = s_aabb.position + s_aabb.size * 0.5
-	var max_dim: float = maxf(s_aabb.size.x, maxf(s_aabb.size.y, s_aabb.size.z))
-	if max_dim < body_len * 0.34:
-		for wb: AABB in wp_aabbs:
-			var pad: Vector3 = wb.size * 0.25
-			var exp_wb: AABB = AABB(wb.position - pad * 0.5, wb.size + pad)
-			if exp_wb.has_point(cen):
-				return true
-	var rel_cy: float = cen.y - _cached_body_bb.position.y
-	if (
-		rel_cy < body_h * 0.48
-		and absf(cen.x) > body_w * 0.24
-		and s_aabb.size.z < body_len * 0.30
-		and s_aabb.size.x < body_w * 0.38
-		and s_aabb.size.y < body_h * 0.72
-	):
-		return true
-	return false
-
-func _has_body_panel_keyword(lo: String) -> bool:
-	return (
-		lo.contains("body") or lo.contains("paint") or lo.contains("carpaint")
-		or lo.contains("hood") or lo.contains("bonnet") or lo.contains("roof")
-		or lo.contains("trunk") or lo.contains("boot") or lo.contains("door")
-		or lo.contains("fender") or lo.contains("bumper") or lo.contains("quarter")
-		or lo.contains("skirt") or lo.contains("shell") or lo.contains("exterior")
-	)
-
-func _collect_node_chain_name(mi: MeshInstance3D) -> String:
-	var parts: String = mi.name
-	var cur: Node = mi.get_parent()
-	while cur != null and cur != _model_wrapper and cur != car_root:
-		parts += " " + cur.name
+func _is_in_excluded_paint_hierarchy(mi: MeshInstance3D, excluded_roots: Dictionary) -> bool:
+	var cur: Node = mi
+	var inside_wrapper: bool = false
+	while cur != null and cur != car_root:
+		if excluded_roots.has(cur.get_instance_id()):
+			return true
+		if cur == _model_wrapper:
+			inside_wrapper = true
 		cur = cur.get_parent()
-	return parts
+	return not inside_wrapper
 
-func _is_paint_surface_excluded(mi: MeshInstance3D, mat_name: String, base_mat: BaseMaterial3D, s_aabb: AABB, wp_aabbs: Array[AABB]) -> bool:
-	if _is_ext_wheel_mesh(mi):
-		return true
-	if _is_surface_in_wheel_zone(s_aabb, wp_aabbs):
-		return true
-	if base_mat.transparency != BaseMaterial3D.TRANSPARENCY_DISABLED or base_mat.albedo_color.a < 0.95:
-		return true
-	if base_mat.emission_enabled:
-		return true
+func _find_model_branch_trunk() -> Node:
+	var trunk: Node = _model_wrapper
+	while trunk != null and trunk.get_child_count() == 1 and not (trunk is MeshInstance3D):
+		trunk = trunk.get_child(0)
+	return trunk
 
-	var mesh_name: String = mi.mesh.resource_name if mi.mesh != null else ""
-	var chain_name: String = _collect_node_chain_name(mi)
-	var lo: String = (chain_name + " " + mesh_name + " " + mat_name).to_lower()
-
-	var bad_tokens: Array[String] = [
-		"wheel", "tire", "tyre", "rim", "caliper", "brake", "disc", "disk", "spoke", "hub", "tread", "lug", "roda", "pneu", "koleso",
-		"glass", "window", "windshield", "windscreen", "tint",
-		"light", "lamp", "headlight", "taillight", "blink", "turn", "signal", "emissive", "led", "lens", "bulb", "reflector",
-		"interior", "cabin", "seat", "dash", "steer", "carpet", "console", "cockpit",
-		"rollcage", "cage", "frame", "bar",
-		"engine", "motor", "radiator", "intercooler", "exhaust", "muffler", "pipe",
-		"undercar", "underbody", "suspension", "axle", "strut", "spring", "pedal",
-		"chrome", "grille", "grill", "rubber", "logo", "badge", "emblem", "plate", "license",
-		"wiper", "antenna", "screw", "bolt", "handle", "vent", "diffuser"
-	]
-	for tok: String in bad_tokens:
-		if lo.contains(tok):
+func _tokens_match_dict(tokens: Array, dict_set: Dictionary) -> bool:
+	for tv: Variant in tokens:
+		if dict_set.has(str(tv)):
 			return true
-
-	var body_w: float = maxf(0.1, _cached_body_bb.size.x)
-	var body_h: float = maxf(0.1, _cached_body_bb.size.y)
-	var body_len: float = maxf(0.1, _cached_body_bb.size.z)
-	var has_body_kw: bool = _has_body_panel_keyword(lo)
-	var has_paint_body: bool = lo.contains("paint") or lo.contains("body")
-
-	if not has_body_kw:
-		var rel_end_y: float = s_aabb.end.y - _cached_body_bb.position.y
-		var body_cz: float = _cached_body_bb.position.z + body_len * 0.5
-		var rel_min_z: float = s_aabb.position.z - body_cz
-		var rel_max_z: float = s_aabb.end.z - body_cz
-		if (
-			absf(s_aabb.position.x) < body_w * 0.37
-			and absf(s_aabb.end.x) < body_w * 0.37
-			and rel_end_y < body_h * 0.88
-			and rel_min_z > -body_len * 0.34
-			and rel_max_z < body_len * 0.34
-		):
-			return true
-
-	var max_dim: float = maxf(s_aabb.size.x, maxf(s_aabb.size.y, s_aabb.size.z))
-
-	if (not has_paint_body) and base_mat.metallic > 0.85 and base_mat.roughness < 0.16:
-		return true
-
-	if (
-		base_mat.albedo_texture == null
-		and base_mat.albedo_color.v < 0.10
-		and base_mat.roughness > 0.78
-		and base_mat.metallic < 0.10
-		and max_dim < body_len * 0.28
-	):
-		return true
-
-	if base_mat.albedo_texture == null and (not has_body_kw) and max_dim < body_len * 0.12:
-		return true
-
 	return false
-
-func _get_original_surface_mat(mi: MeshInstance3D, surf_i: int) -> Material:
-	if mi == null or mi.mesh == null:
-		return null
-	var base_m: Material = mi.mesh.surface_get_material(surf_i)
-	if base_m != null:
-		return base_m
-	return mi.get_active_material(surf_i)
 
 func _build_ext_paint_targets(all_meshes: Array[MeshInstance3D]) -> void:
 	_paint_targets.clear()
 	_paint_targets_built = true
-	var wp_aabbs: Array[AABB] = _collect_wheel_pivot_aabbs()
+	var excluded_roots: Dictionary = _collect_excluded_paint_roots()
+	var model_trunk: Node = _find_model_branch_trunk()
+
+	var car_w: float = maxf(0.5, _cached_body_bb.size.x)
+	var car_half_w: float = car_w * 0.5
+	var car_h: float = maxf(0.4, _cached_body_bb.size.y)
+	var car_l: float = maxf(1.0, _cached_body_bb.size.z)
+	var car_min_y: float = _cached_body_bb.position.y
+	var car_max_y: float = _cached_body_bb.end.y
+	var car_min_z: float = _cached_body_bb.position.z
+	var car_max_z: float = _cached_body_bb.end.z
+
+	var candidates: Array[Dictionary] = []
 
 	for mi_chk: MeshInstance3D in all_meshes:
 		if mi_chk == null or not is_instance_valid(mi_chk) or mi_chk.mesh == null or not mi_chk.visible:
 			continue
+		if _is_in_excluded_paint_hierarchy(mi_chk, excluded_roots):
+			continue
+
+		var mesh_res_name: String = mi_chk.mesh.resource_name
+		var node_name_chain: String = mi_chk.name + " " + mesh_res_name
+		var par: Node = mi_chk.get_parent()
+		while par != null and par != model_trunk and par != _model_wrapper and par != car_root:
+			node_name_chain += " " + par.name
+			par = par.get_parent()
+		var node_tokens: Array = _tokenize_name(node_name_chain)
+		if _tokens_match_dict(node_tokens, PAINT_STOP_TOKENS):
+			continue
+
 		var sc: int = mi_chk.mesh.get_surface_count()
 		for si: int in range(sc):
 			var orig_m: Material = _get_original_surface_mat(mi_chk, si)
 			if not (orig_m is BaseMaterial3D):
 				continue
 			var bm: BaseMaterial3D = orig_m as BaseMaterial3D
+
+			if bm.transparency != BaseMaterial3D.TRANSPARENCY_DISABLED or bm.albedo_color.a < 0.92:
+				continue
+			if bm.emission_enabled:
+				var em_c: Color = bm.emission
+				var em_v: float = maxf(em_c.r, maxf(em_c.g, em_c.b))
+				if em_v > 0.15 and bm.emission_energy_multiplier > 0.1:
+					continue
+
+			var mat_tokens: Array = _tokenize_name(bm.resource_name)
+			if _tokens_match_dict(mat_tokens, PAINT_STOP_TOKENS):
+				continue
+
 			var s_aabb: AABB = _compute_surface_aabb_in_car(mi_chk, si)
-			if s_aabb.size.length() < 0.005:
+			var sz: Vector3 = s_aabb.size
+			var max_dim: float = maxf(sz.x, maxf(sz.y, sz.z))
+			if max_dim < 0.003:
 				continue
-			if _is_paint_surface_excluded(mi_chk, bm.resource_name, bm, s_aabb, wp_aabbs):
+
+			var c: Vector3 = s_aabb.position + sz * 0.5
+			var rel_cy: float = c.y - car_min_y
+			var rel_end_y: float = s_aabb.end.y - car_min_y
+
+			# Колеса за локальним AABB
+			var yz_max: float = maxf(sz.y, sz.z)
+			if (
+				absf(c.x) > car_half_w * 0.45
+				and rel_cy < car_h * 0.42
+				and sz.x < car_w * 0.30
+				and sz.y > 0.25
+				and sz.z > 0.25
+				and yz_max > 0.001
+				and (absf(sz.y - sz.z) / yz_max) < 0.22
+			):
 				continue
-			_paint_targets.append({"mesh": mi_chk, "surface": si})
 
-static func _get_textured_paint_shader() -> Shader:
-	if _mat_cache.has("ext_tex_paint_shader"):
-		return _mat_cache["ext_tex_paint_shader"] as Shader
-	var sh: Shader = Shader.new()
-	sh.code = """shader_type spatial;
-render_mode cull_disabled;
+			# Днище
+			if rel_end_y < car_h * 0.24:
+				continue
 
-uniform sampler2D albedo_tex : source_color;
-uniform vec3 paint_color : source_color;
-uniform float u_metallic = 0.55;
-uniform float u_roughness = 0.16;
-uniform float u_clearcoat = 1.0;
+			var mat_has_body: bool = _tokens_match_dict(mat_tokens, PAINT_BODY_TOKENS)
+			var node_has_body: bool = _tokens_match_dict(node_tokens, PAINT_BODY_TOKENS)
+			var all_has_body: bool = mat_has_body or node_has_body
+			var own_has_body: bool = all_has_body if sc <= 1 else mat_has_body
 
-void fragment() {
-	vec3 tex = texture(albedo_tex, UV).rgb;
-	float luma = dot(tex, vec3(0.299, 0.587, 0.114));
-	float mask = smoothstep(0.09, 0.22, luma);
-	vec3 recolored = paint_color * clamp(luma * 1.35, 0.22, 1.25);
-	ALBEDO = mix(tex, recolored, mask);
-	METALLIC = u_metallic * mask;
-	ROUGHNESS = mix(0.85, u_roughness, mask);
-	CLEARCOAT = u_clearcoat * mask;
-}
-"""
-	_mat_cache["ext_tex_paint_shader"] = sh
-	return sh
+			if not own_has_body:
+				if bm.metallic >= 0.85 and bm.roughness <= 0.22:
+					continue
+				if bm.albedo_color.v < 0.14 and bm.roughness >= 0.65 and max_dim < car_l * 0.28:
+					continue
 
-func _get_paint_finish_params(base_col: Color, finish: String) -> Dictionary:
+			var outer_x: float = maxf(absf(s_aabb.position.x), absf(s_aabb.end.x))
+			var touches_shell: bool = (
+				max_dim >= car_l * 0.06
+				and (
+					outer_x >= car_half_w * 0.72
+					or s_aabb.position.z <= car_min_z + car_l * 0.18
+					or s_aabb.end.z >= car_max_z - car_l * 0.18
+					or s_aabb.end.y >= car_max_y - car_h * 0.16
+				)
+			)
+			var extent_area: float = sz.x * sz.y + sz.y * sz.z + sz.x * sz.z
+
+			candidates.append({
+				"mesh": mi_chk,
+				"surface": si,
+				"orig_mat": orig_m,
+				"has_body_tok": all_has_body,
+				"touches_shell": touches_shell,
+				"extent": extent_area
+			})
+
+	if candidates.is_empty():
+		return
+
+	var included_flags: Array[bool] = []
+	included_flags.resize(candidates.size())
+	var accepted_mat_ids: Dictionary = {}
+	var any_included: bool = false
+
+	for idx: int in range(candidates.size()):
+		var cand: Dictionary = candidates[idx]
+		var inc: bool = bool(cand["has_body_tok"]) or bool(cand["touches_shell"])
+		included_flags[idx] = inc
+		if inc:
+			any_included = true
+			var om: Material = cand["orig_mat"] as Material
+			if om != null:
+				accepted_mat_ids[om.get_instance_id()] = true
+
+	# Fallback: не-виключені >= 20% від найбільшої панелі
+	if not any_included:
+		var max_ext: float = 0.0
+		for cand_f: Dictionary in candidates:
+			var ext_v: float = float(cand_f["extent"])
+			if ext_v > max_ext:
+				max_ext = ext_v
+		var thresh: float = max_ext * 0.20
+		for idx_f: int in range(candidates.size()):
+			var cand_f2: Dictionary = candidates[idx_f]
+			if float(cand_f2["extent"]) >= thresh:
+				included_flags[idx_f] = true
+				var om_f: Material = cand_f2["orig_mat"] as Material
+				if om_f != null:
+					accepted_mat_ids[om_f.get_instance_id()] = true
+
+	# Добір деталей з тим самим вихідним матеріалом, що й у доданих панелей
+	for idx2: int in range(candidates.size()):
+		var cand2: Dictionary = candidates[idx2]
+		if not included_flags[idx2]:
+			var om2: Material = cand2["orig_mat"] as Material
+			if om2 != null and accepted_mat_ids.has(om2.get_instance_id()):
+				included_flags[idx2] = true
+		if included_flags[idx2]:
+			var t_mi: MeshInstance3D = cand2["mesh"] as MeshInstance3D
+			var t_si: int = int(cand2["surface"])
+			_paint_targets.append({
+				"mesh": t_mi,
+				"surface": t_si,
+				"applied_mat": null
+			})
+
+	# Скидаємо збережений material_override для всіх кузовних мешів, щоб X-Ray off повертав null
+	var body_mi_ids: Dictionary = {}
+	for pt_item: Dictionary in _paint_targets:
+		var bmi: MeshInstance3D = pt_item["mesh"] as MeshInstance3D
+		if bmi != null and is_instance_valid(bmi):
+			body_mi_ids[bmi.get_instance_id()] = true
+	for ai: int in range(_all_car_meshes.size()):
+		var ami: MeshInstance3D = _all_car_meshes[ai]
+		if ami != null and is_instance_valid(ami) and body_mi_ids.has(ami.get_instance_id()):
+			if ai < _saved_mat_overrides.size():
+				_saved_mat_overrides[ai] = null
+
+func _make_ext_painted_material(orig_mat: Material, paint_color: Color, finish: String) -> BaseMaterial3D:
+	var m: BaseMaterial3D = null
+	if orig_mat is BaseMaterial3D:
+		m = (orig_mat as BaseMaterial3D).duplicate() as BaseMaterial3D
+	if m == null:
+		m = StandardMaterial3D.new()
+	m.albedo_color = paint_color
+	m.albedo_texture = null
+	m.vertex_color_use_as_albedo = false
+	m.cull_mode = BaseMaterial3D.CULL_BACK
+	m.transparency = BaseMaterial3D.TRANSPARENCY_DISABLED
+	m.clearcoat_enabled = true
+	m.clearcoat = 1.0
+	m.clearcoat_roughness = 0.08
+	m.roughness = clampf(m.roughness, 0.16, 0.32)
+	m.metallic = clampf(m.metallic, 0.2, 0.5)
 	if finish == "matte":
-		return {"color": base_col, "metallic": 0.08, "roughness": 0.68, "clearcoat": 0.0}
-	if finish == "gloss":
-		return {"color": base_col, "metallic": 0.06, "roughness": 0.10, "clearcoat": 1.0}
-	if finish == "pearl":
-		return {"color": base_col.lerp(Color(0.95, 0.92, 1.0), 0.16), "metallic": 0.68, "roughness": 0.14, "clearcoat": 1.0}
-	if finish == "chrome":
-		return {"color": base_col.lerp(Color(0.92, 0.95, 0.98), 0.55), "metallic": 0.98, "roughness": 0.05, "clearcoat": 1.0}
-	if finish == "carbon":
-		return {"color": base_col.lerp(Color(0.14, 0.15, 0.17), 0.72), "metallic": 0.26, "roughness": 0.22, "clearcoat": 0.90}
-	return {"color": base_col, "metallic": 0.55, "roughness": 0.16, "clearcoat": 1.0}
-
-func _make_clean_paint_material(base_col: Color, finish: String) -> StandardMaterial3D:
-	var m: StandardMaterial3D = StandardMaterial3D.new()
-	m.cull_mode = BaseMaterial3D.CULL_DISABLED
-	_configure_paint_finish(m, base_col, finish)
-	if finish != "carbon":
-		m.albedo_texture = null
+		m.clearcoat_enabled = false
+		m.roughness = 0.65
+		m.metallic = 0.08
+	elif finish == "gloss":
+		m.metallic = 0.08
+		m.roughness = 0.12
+		m.clearcoat_roughness = 0.04
+	elif finish == "pearl":
+		m.albedo_color = paint_color.lerp(Color(0.95, 0.92, 1.0), 0.16)
+		m.metallic = 0.55
+		m.roughness = clampf(m.roughness, 0.16, 0.26)
+		m.clearcoat_roughness = 0.05
+	elif finish == "chrome":
+		m.albedo_color = paint_color.lerp(Color(0.92, 0.95, 0.98), 0.55)
+		m.metallic = 0.96
+		m.roughness = 0.06
+		m.clearcoat_roughness = 0.03
+	elif finish == "carbon":
+		m.albedo_color = paint_color.lerp(Color(0.14, 0.15, 0.17), 0.72)
+		m.metallic = 0.26
+		m.roughness = 0.22
+		m.clearcoat = 0.90
+		m.clearcoat_roughness = 0.08
+		m.uv1_triplanar = true
+		m.uv1_scale = Vector3(2.4, 2.4, 2.4)
+		m.albedo_texture = _carbon_tex()
 	return m
-
-func _make_textured_paint_material(orig_tex: Texture2D, base_col: Color, finish: String) -> ShaderMaterial:
-	var params: Dictionary = _get_paint_finish_params(base_col, finish)
-	var eff_col: Color = params["color"] as Color
-	var smat: ShaderMaterial = ShaderMaterial.new()
-	smat.shader = _get_textured_paint_shader()
-	smat.set_shader_parameter("albedo_tex", orig_tex)
-	smat.set_shader_parameter("paint_color", eff_col)
-	smat.set_shader_parameter("u_metallic", float(params["metallic"]))
-	smat.set_shader_parameter("u_roughness", float(params["roughness"]))
-	smat.set_shader_parameter("u_clearcoat", float(params["clearcoat"]))
-	return smat
 
 func _apply_material_styling(all_meshes: Array[MeshInstance3D]) -> void:
 	var paint_idx: int = int(_current_specs.get("paint_idx", 0))
 	var finish: String = str(_current_specs.get("paint_finish", "metallic"))
-	var has_custom_col: bool = paint_idx > 0 and (_current_specs.get("paint_color") is Color)
+	var raw_pcol_v: Variant = _current_specs.get("paint_color")
+	var valid_pcol: bool = (raw_pcol_v is Color) and ((raw_pcol_v as Color).r >= 0.0)
+	var has_custom_col: bool = valid_pcol and ((not _current_specs.has("paint_idx")) or paint_idx > 0)
 	var is_factory_paint: bool = (not has_custom_col) and (finish == "metallic")
-	var pcol: Color = (_current_specs["paint_color"] as Color) if has_custom_col else Color.WHITE
+	var pcol: Color = (raw_pcol_v as Color) if has_custom_col else Color.WHITE
 	var tint_val: float = clampf(float(_current_specs.get("window_tint", 0.75)), 0.0, 0.90)
 	var has_hl_col: bool = _current_specs.get("headlight_color") is Color
 	var hl_col: Color = (_current_specs["headlight_color"] as Color) if has_hl_col else Color(0.86, 0.95, 1.0)
@@ -1399,40 +1601,59 @@ func _apply_material_styling(all_meshes: Array[MeshInstance3D]) -> void:
 	var rim_style: int = int(_current_specs.get("rim_style", 0))
 
 	var is_ext_glb: bool = (not _is_native_kit) and (not _is_fallback_car)
+	var painted_surf_keys: Dictionary = {}
 	if is_ext_glb:
 		if not _paint_targets_built:
 			_build_ext_paint_targets(all_meshes)
-		var shared_solid_mat: StandardMaterial3D = null
-		if (not is_factory_paint) and has_custom_col:
-			shared_solid_mat = _make_clean_paint_material(pcol, finish)
-		var shared_tex_mats: Dictionary = {}
+		var dup_by_orig: Dictionary = {}
 		for pt: Dictionary in _paint_targets:
 			var pt_mi: MeshInstance3D = pt["mesh"] as MeshInstance3D
 			var pt_si: int = int(pt["surface"])
 			if pt_mi == null or not is_instance_valid(pt_mi) or pt_mi.mesh == null:
 				continue
-			if not _xray_active:
-				pt_mi.material_override = null
-			if is_factory_paint:
-				pt_mi.set_surface_override_material(pt_si, null)
-				continue
+			painted_surf_keys[_surf_cache_key(pt_mi, pt_si)] = true
 			var orig_pt_m: Material = _get_original_surface_mat(pt_mi, pt_si)
-			var orig_bm: BaseMaterial3D = orig_pt_m as BaseMaterial3D if (orig_pt_m is BaseMaterial3D) else null
-			var orig_tex: Texture2D = orig_bm.albedo_texture if orig_bm != null else null
-			if orig_tex != null:
-				var base_tc: Color = pcol if has_custom_col else (orig_bm.albedo_color if orig_bm != null else Color.WHITE)
-				if has_custom_col:
-					var tid: int = orig_tex.get_instance_id()
-					if not shared_tex_mats.has(tid):
-						shared_tex_mats[tid] = _make_textured_paint_material(orig_tex, base_tc, finish)
-					pt_mi.set_surface_override_material(pt_si, shared_tex_mats[tid] as Material)
+
+			if pt_mi.material_override != null and pt_mi.material_override != _xray_mat:
+				var prev_ov: Material = pt_mi.material_override
+				pt_mi.material_override = null
+				for osi: int in range(pt_mi.mesh.get_surface_count()):
+					if osi != pt_si and pt_mi.get_active_material(osi) == null:
+						pt_mi.set_surface_override_material(osi, prev_ov)
+			elif not _xray_active:
+				pt_mi.material_override = null
+
+			if is_factory_paint:
+				var orig_ov: Material = _get_original_surface_override(pt_mi, pt_si)
+				pt_mi.set_surface_override_material(pt_si, orig_ov)
+				if (not _xray_active) and pt_mi.get_active_material(pt_si) == null and orig_pt_m != null:
+					pt_mi.set_surface_override_material(pt_si, orig_pt_m)
+					pt["applied_mat"] = orig_pt_m
 				else:
-					pt_mi.set_surface_override_material(pt_si, _make_textured_paint_material(orig_tex, base_tc, finish))
-			elif shared_solid_mat != null:
-				pt_mi.set_surface_override_material(pt_si, shared_solid_mat)
+					pt["applied_mat"] = orig_ov
+				continue
+
+			var orig_bm: BaseMaterial3D = orig_pt_m as BaseMaterial3D if (orig_pt_m is BaseMaterial3D) else null
+			var target_col: Color = pcol
+			if not has_custom_col:
+				if orig_bm != null and orig_bm.albedo_texture == null:
+					target_col = orig_bm.albedo_color
+				elif valid_pcol:
+					target_col = raw_pcol_v as Color
+
+			var painted_mat: BaseMaterial3D = null
+			if has_custom_col and orig_pt_m != null:
+				var oid: int = orig_pt_m.get_instance_id()
+				if dup_by_orig.has(oid):
+					painted_mat = dup_by_orig[oid] as BaseMaterial3D
+				else:
+					painted_mat = _make_ext_painted_material(orig_pt_m, target_col, finish)
+					dup_by_orig[oid] = painted_mat
 			else:
-				var base_ec: Color = orig_bm.albedo_color if orig_bm != null else Color.WHITE
-				pt_mi.set_surface_override_material(pt_si, _make_clean_paint_material(base_ec, finish))
+				painted_mat = _make_ext_painted_material(orig_pt_m, target_col, finish)
+
+			pt["applied_mat"] = painted_mat
+			pt_mi.set_surface_override_material(pt_si, painted_mat)
 
 	for mi: MeshInstance3D in all_meshes:
 		if mi == null or not is_instance_valid(mi) or mi.mesh == null or not mi.visible:
@@ -1440,6 +1661,8 @@ func _apply_material_styling(all_meshes: Array[MeshInstance3D]) -> void:
 		var is_body_mi: bool = (not is_ext_glb) and body_meshes.has(mi)
 		var is_ext_wheel_mi: bool = is_ext_glb and _is_ext_wheel_mesh(mi)
 		for surf_i: int in range(mi.mesh.get_surface_count()):
+			if is_ext_glb and painted_surf_keys.has(_surf_cache_key(mi, surf_i)):
+				continue
 			var orig_mat: Material = _get_original_surface_mat(mi, surf_i)
 			if not (orig_mat is BaseMaterial3D):
 				continue
@@ -1449,7 +1672,7 @@ func _apply_material_styling(all_meshes: Array[MeshInstance3D]) -> void:
 
 			if is_body_mi and (mname.begins_with("paint_") or surf_i == 0):
 				if is_factory_paint:
-					mi.set_surface_override_material(surf_i, null)
+					mi.set_surface_override_material(surf_i, _get_original_surface_override(mi, surf_i))
 				elif orig_mat is StandardMaterial3D:
 					var new_p: StandardMaterial3D = (orig_mat as StandardMaterial3D).duplicate() as StandardMaterial3D
 					if new_p != null:
@@ -1468,7 +1691,7 @@ func _apply_material_styling(all_meshes: Array[MeshInstance3D]) -> void:
 				mi.set_surface_override_material(surf_i, new_g)
 			elif is_ext_wheel_mi and not mlo.contains("tire") and not mlo.contains("tyre") and not mlo.contains("rubber") and not mlo.contains("pneu"):
 				if rim_style <= 0:
-					mi.set_surface_override_material(surf_i, null)
+					mi.set_surface_override_material(surf_i, _get_original_surface_override(mi, surf_i))
 				elif orig_mat is StandardMaterial3D:
 					var new_r: StandardMaterial3D = (orig_mat as StandardMaterial3D).duplicate() as StandardMaterial3D
 					if new_r != null:
@@ -2793,11 +3016,19 @@ func set_xray_mode(enabled: bool, highlight_category: String = "") -> void:
 			mi.material_override = _xray_mat
 			mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 		else:
-			var is_ext_x: bool = (not _is_native_kit) and (not _is_fallback_car)
-			var orig_m: Material = null if is_ext_x else (_saved_mat_overrides[i] if i < _saved_mat_overrides.size() else null)
+			var orig_m: Material = _saved_mat_overrides[i] if i < _saved_mat_overrides.size() else null
 			mi.material_override = orig_m
 			var orig_sh: int = _saved_cast_shadows[i] if i < _saved_cast_shadows.size() else int(GeometryInstance3D.SHADOW_CASTING_SETTING_ON)
 			mi.cast_shadow = orig_sh as GeometryInstance3D.ShadowCastingSetting
+
+	if not enabled and (not _is_native_kit) and (not _is_fallback_car):
+		for pt: Dictionary in _paint_targets:
+			var pt_mi: MeshInstance3D = pt["mesh"] as MeshInstance3D
+			var pt_si: int = int(pt["surface"])
+			if pt_mi != null and is_instance_valid(pt_mi) and pt_mi.mesh != null:
+				pt_mi.material_override = null
+				var app_m: Material = pt.get("applied_mat") as Material
+				pt_mi.set_surface_override_material(pt_si, app_m)
 
 	_update_internal_part_visibility(enabled, highlight_category)
 	if _filler_root != null and is_instance_valid(_filler_root):
@@ -3278,7 +3509,7 @@ func _enhance_materials(meshes: Array[MeshInstance3D]) -> void:
 		if mi.mesh == null:
 			continue
 		for i: int in range(mi.mesh.get_surface_count()):
-			var src: Material = mi.mesh.surface_get_material(i)
+			var src: Material = mi.get_active_material(i)
 			if not (src is StandardMaterial3D):
 				continue
 			var dup: StandardMaterial3D = null
