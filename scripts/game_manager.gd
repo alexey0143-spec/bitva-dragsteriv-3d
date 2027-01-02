@@ -191,7 +191,7 @@ func buy_or_select_car(car_id: String) -> bool:
 	return true
 
 func dev_add_money(amount: int) -> void:
-	money += amount
+	money = maxi(0, money + amount)
 	save_game()
 
 func dev_unlock_all_cars() -> void:
@@ -630,7 +630,7 @@ func forfeit_or_lose_tournament() -> void:
 	save_game()
 
 func add_money(amount: int) -> void:
-	money += amount
+	money = maxi(0, money + amount)
 	save_game()
 
 func reset_all() -> void:
@@ -644,8 +644,9 @@ func reset_all() -> void:
 	tournament_round = 1
 	tournament_fee_paid = false
 	car_configs.clear()
+	circuit_best_times.clear()
 	_ensure_car_config("vaz_2107")
-	save_game()
+	flush_save_now()
 
 func save_game() -> void:
 	_save_dirty = true
@@ -680,10 +681,25 @@ func load_game() -> void:
 	var parsed: Variant = JSON.parse_string(f.get_as_text())
 	if parsed is Dictionary:
 		var pdict: Dictionary = parsed as Dictionary
-		money = int(pdict.get("money", 2500))
-		current_car_id = str(pdict.get("current_car_id", "vaz_2107"))
+		money = maxi(0, int(pdict.get("money", 2500)))
+		var valid_car_ids: Dictionary = {}
+		for c_var: Variant in GameData.CARS:
+			if c_var is Dictionary:
+				var cid_v: String = str((c_var as Dictionary).get("id", ""))
+				if not cid_v.is_empty():
+					valid_car_ids[cid_v] = true
+		var clean_owned: Array = []
 		if pdict.get("owned_cars") is Array:
-			owned_cars = pdict["owned_cars"] as Array
+			for oc_var: Variant in (pdict["owned_cars"] as Array):
+				var oc_s: String = str(oc_var)
+				if valid_car_ids.has(oc_s) and not clean_owned.has(oc_s):
+					clean_owned.append(oc_s)
+		if clean_owned.is_empty():
+			clean_owned.append("vaz_2107")
+		owned_cars = clean_owned
+		current_car_id = str(pdict.get("current_car_id", "vaz_2107"))
+		if not valid_car_ids.has(current_car_id) or not owned_cars.has(current_car_id):
+			current_car_id = str(owned_cars[0])
 		selected_tournament_id = str(pdict.get("selected_tournament_id", "free"))
 		selected_distance_m = float(pdict.get("selected_distance_m", 500.0))
 		var saved_map: Dictionary = GameData.get_map_by_id(str(pdict.get("selected_map_id", "drag_strip")))

@@ -781,7 +781,7 @@ func _refresh_all(rebuild_3d: bool, rebuild_right: bool = true) -> void:
 
 	var dist_lbl: String = GameData.format_distance_label(GameManager.selected_distance_m)
 	var map_dict: Dictionary = GameData.get_map_by_id(GameManager.selected_map_id)
-	tier_badge.text = "[ ТИР %d ]" % int(specs["tier"])
+	tier_badge.text = "[ КЛАС %d ]" % int(specs["tier"])
 	car_title_lbl.text = "%s (%.1fL)" % [str(specs["car_name"]), float(specs["disp_l"])]
 	tourney_badge.text = "%s • %s • %s" % [str(tourney["name"]), dist_lbl, str(map_dict["short"])]
 	money_lbl.text = "$%d" % GameManager.money
@@ -846,7 +846,8 @@ func _refresh_all(rebuild_3d: bool, rebuild_right: bool = true) -> void:
 		_rebuild_right_list(specs)
 
 func _on_buy_part(cat: String, pid: String) -> void:
-	GameManager.buy_or_equip_part(cat, pid)
+	if not GameManager.buy_or_equip_part(cat, pid):
+		return
 	SoundManager.play_ui_buy()
 	if xray_enabled and cat == "turbo":
 		_focus_on_category("turbo")
@@ -864,26 +865,26 @@ func _on_select_paint(idx: int) -> void:
 
 func _on_final_drive_changed(v: float, lbl: Label) -> void:
 	var tuning: Dictionary = GameManager.get_current_config()["tuning"] as Dictionary
-	GameManager.set_tuning(v, float(tuning["tire_psi"]))
+	GameManager.set_tuning(v, float(tuning.get("tire_psi", 28.0)))
 	lbl.text = "Головна пара КПП: %.2f" % v
 
 func _on_tire_psi_changed(v: float, lbl: Label) -> void:
 	var tuning: Dictionary = GameManager.get_current_config()["tuning"] as Dictionary
-	GameManager.set_tuning(float(tuning["final_drive"]), v)
+	GameManager.set_tuning(float(tuning.get("final_drive", 3.70)), v)
 	lbl.text = "Тиск у шинах: %.1f PSI  (нижче = старт, вище = максималка)" % v
 
 func _on_boost_ctrl_changed(v: float, lbl: Label) -> void:
 	var tuning: Dictionary = GameManager.get_current_config()["tuning"] as Dictionary
-	GameManager.set_tuning(float(tuning["final_drive"]), float(tuning["tire_psi"]), v)
-	var pct: int = int(round(v * 100.0))
+	GameManager.set_tuning(float(tuning.get("final_drive", 3.70)), float(tuning.get("tire_psi", 28.0)), v)
+	var pct: int = int(roundf(v * 100.0))
 	var warn: String = " [ЧЕРВОНА ЗОНА!]" if v > 1.05 else ""
 	lbl.text = "Буст-контролер: %d%%%s" % [pct, warn]
 	_refresh_all(false, false)
 
 func _on_wing_angle_changed(v: float, lbl: Label) -> void:
 	var tuning: Dictionary = GameManager.get_current_config()["tuning"] as Dictionary
-	GameManager.set_tuning(float(tuning["final_drive"]), float(tuning["tire_psi"]), float(tuning.get("boost_ctrl", 1.0)), v / 15.0)
-	lbl.text = "Кут антикрила: %d°  (Менший опір <-> Більший притиск)" % int(round(v))
+	GameManager.set_tuning(float(tuning.get("final_drive", 3.70)), float(tuning.get("tire_psi", 28.0)), float(tuning.get("boost_ctrl", 1.0)), v / 15.0)
+	lbl.text = "Кут антикрила: %d°  (Менший опір <-> Більший притиск)" % int(roundf(v))
 	if car_anchor != null:
 		car_anchor.set_wing_angle(v / 15.0)
 
@@ -908,12 +909,12 @@ func _on_toggle_styling_bool(key: String) -> void:
 
 func _on_tint_changed(v: float, lbl: Label) -> void:
 	GameManager.set_styling_value("window_tint", v / 100.0)
-	lbl.text = "Тонування скла: %d%%" % int(round(v))
+	lbl.text = "Тонування скла: %d%%" % int(roundf(v))
 	car_anchor.update_styling_live(GameManager.compile_specs())
 
 func _on_ride_height_changed(v: float, lbl: Label) -> void:
 	GameManager.set_styling_value("ride_height", v / 1000.0)
-	lbl.text = "Кліренс (койловери): %+d мм" % int(round(v))
+	lbl.text = "Кліренс (койловери): %+d мм" % int(roundf(v))
 	car_anchor.update_styling_live(GameManager.compile_specs())
 
 func _on_camber_changed(v: float, lbl: Label) -> void:
@@ -938,7 +939,8 @@ func _on_reset_all() -> void:
 	_refresh_all(true)
 
 func _on_select_car(cid: String) -> void:
-	GameManager.buy_or_select_car(cid)
+	if not GameManager.buy_or_select_car(cid):
+		return
 	SoundManager.play_ui_buy()
 	_reset_camera()
 	_refresh_all(true)
@@ -1351,7 +1353,7 @@ func _rebuild_right_list(specs: Dictionary) -> void:
 			var can_buy: bool = GameManager.free_shop or GameManager.money >= price
 
 			var dt_str: String = str(c.get("drivetrain", "RWD"))
-			var title_s: String = "[Тир %d • %s] %s (%.1fL)" % [int(c["tier"]), dt_str, str(c["name"]), float(c.get("base_disp", 2.0))]
+			var title_s: String = "[Клас %d • %s] %s (%.1fL)" % [int(c["tier"]), dt_str, str(c["name"]), float(c.get("base_disp", 2.0))]
 			var sub_s: String = "База: %.0f к.с.  |  Вага: %.0f кг  |  Зачіп: %.2fx" % [float(c["base_hp"]), float(c["base_weight"]), float(c["base_grip"])]
 			var badge_s: String = "У ГАРАЖІ (АКТИВНЕ)" if current else ("ОБРАТИ" if owned else "$%d" % price)
 			var kind_s: String = "equipped" if current else ("owned" if owned else ("affordable" if can_buy else "locked"))
@@ -1376,7 +1378,11 @@ func _rebuild_right_list(specs: Dictionary) -> void:
 			var fee_ok: bool = GameManager.money >= fee
 			var sub_t: String = ""
 			if tid == "free":
-				sub_t = "Коридор: %s  |  Внесок: $0  |  1 заїзд  |  Нагорода: $0 (тренування)" % corr_s
+				var q_rew: int = GameManager.get_quick_race_reward(int(roundf(GameManager.selected_distance_m)))
+				if q_rew > 0:
+					sub_t = "Коридор: %s  |  Внесок: $0  |  1 заїзд  |  Нагорода: +$%d" % [corr_s, q_rew]
+				else:
+					sub_t = "Коридор: %s  |  Внесок: $0  |  1 заїзд  |  Нагорода: $0 (тренування)" % corr_s
 			else:
 				var fit_tag: String = "ДОПУСК Є" if (fit_ok and fee_ok) else ("БРАКУЄ $" if not fee_ok else "НЕ ПРОХОДИТЬ ПО К.С.")
 				sub_t = "Коридор: %s (%s)  |  Внесок: $%d  |  Суперників: %d  |  Приз: +$%d" % [corr_s, fit_tag, fee, rnds, prize]

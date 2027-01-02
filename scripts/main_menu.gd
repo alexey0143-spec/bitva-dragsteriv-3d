@@ -282,6 +282,7 @@ func _spawn_bg_car() -> void:
 	bg_root.add_child(bg_car)
 	var cd: Dictionary = GameData.get_car_by_id(GameManager.freeroam_car_id)
 	var preview_specs: Dictionary = {
+		"car_id": str(cd["id"]),
 		"car_model": str(cd["model"]),
 		"paint_idx": 0,
 		"paint_color": cd["default_paint"],
@@ -570,7 +571,7 @@ func _rebuild_modal_content() -> void:
 				cb.alignment = HORIZONTAL_ALIGNMENT_LEFT
 				cb.add_theme_font_size_override("font_size", 14)
 				var tag: String = " [ОБРАНО]" if is_sel else ""
-				cb.text = "%s%s\nТир %d  •  %s  •  %.0f к.с.  •  %.0f кг" % [
+				cb.text = "%s%s\nКлас %d  •  %s  •  %.0f к.с.  •  %.0f кг" % [
 					str(cd["name"]), tag, int(cd["tier"]), str(cd.get("drivetrain", "RWD")), float(cd.get("base_hp", 120.0)), float(cd.get("base_weight", 1100.0))
 				]
 				if is_sel:

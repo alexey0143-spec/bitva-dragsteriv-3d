@@ -691,4 +691,6 @@ static func get_part_by_id(category: String, part_id: String) -> Dictionary:
 			var pd: Dictionary = p as Dictionary
 			if str(pd["id"]) == part_id:
 				return pd
+	if list.is_empty():
+		return {}
 	return list[0] as Dictionary
